@@ -86,6 +86,22 @@ describe('name search', () => {
     expect(nameMatches('Kaveryia Trading').every(({ tier }) => tier === 'fuzzy')).toBe(true);
   });
 
+  it('uses an explicit legal suffix to rank equally close spellings', () => {
+    expect(nameMatches('Bluepeak Inrfa India Pvt. Ltd.').slice(0, 2).map(({ company }) => company.cin))
+      .toEqual(['U20298TN2003PTC150690', 'U26441RJ1988PLC100137']);
+    expect(nameMatches('Bluepeak Inrfa India Limited')[0].company.cin).toBe('U26441RJ1988PLC100137');
+    expect(nameMatches('Bluepeak Inrfa India')).toHaveLength(2);
+  });
+
+  it('recovers four-letter typos when another meaningful word matches exactly', () => {
+    expect(nameMatches('Manthan Argo').map(({ company }) => company.cin)).toEqual([
+      'U98838TN2007PTC117673', 'U55060GJ1987PTC151649', 'U34593KL2000PTC177268',
+    ]);
+    expect(nameMatches('Everline Fods')[0]).toMatchObject({
+      company: { cin: quillonCin }, field: 'former', tier: 'fuzzy',
+    });
+  });
+
   it('handles an inserted or missing letter with an exact supporting token', () => {
     const lookup = createCompanySearch([example('U12345DL2000PTC000001', 'Cedar Trading Limited')]);
     for (const query of ['Cedaar Trading', 'Cedar Tradng']) {
@@ -108,7 +124,14 @@ describe('name search', () => {
     expect(matches.every(({ matchedName, tier }) => /^Westbrooke\b/.test(matchedName) && tier === 'fuzzy')).toBe(true);
   });
 
-  it('requires a unique spelling for a single-token correction and rejects short fuzzy tokens', () => {
+  it('recovers an omitted letter in a six-letter word when the longer correction is unique', () => {
+    const matches = nameMatches('Manthn');
+    expect(matches.map(({ company }) => company.cin))
+      .toEqual(nameMatches('Manthan').map(({ company }) => company.cin));
+    expect(matches.every(({ tier }) => tier === 'fuzzy')).toBe(true);
+  });
+
+  it('requires a unique single-word correction and an exact anchor for four-letter typos', () => {
     const lookup = createCompanySearch([
       example('U12345DL2000PTC000001', 'Amberland Trading Limited'),
       example('U12345DL2000PTC000002', 'Amberlane Trading Limited'),
@@ -116,11 +139,34 @@ describe('name search', () => {
       example('U12345DL2000PTC000004', 'Cedar Trading Limited'),
     ]);
     expect(nameMatches('Amberlanx', lookup)).toEqual([]);
-    expect(nameMatches('Atlo Trading', lookup)).toEqual([]);
+    expect(nameMatches('Atlo', lookup)).toEqual([]);
+    expect(nameMatches('Atlo Trad', lookup)).toEqual([]);
     expect(nameMatches('Ceadr Trading', lookup)[0]).toMatchObject({ tier: 'fuzzy', company: { name: 'Cedar Trading Limited' } });
   });
 
-  it.each(['Zqxvob Pmrgtk', 'Kaveriya Trading Zqxvob', 'Kaveryia Zqxvob', 'Private Limited', 'Va', 'Vas', 'UP'])
+  it('recovers two independently unambiguous typos only when standard matching returns no results', () => {
+    const query = 'Kaveryia Tradnig';
+    expect(nameMatches(query).map(({ company }) => company.cin))
+      .toEqual(nameMatches('Kaveriya Trading').map(({ company }) => company.cin));
+    expect(nameMatches(query).every(({ tier }) => tier === 'fuzzy')).toBe(true);
+
+    const stronger = example('U12345DL2000PTC000039', 'Kaveriya Tradnigram Limited');
+    const lookup = createCompanySearch([...companies, stronger]);
+    expect(nameMatches(query, lookup).map(({ company }) => company.cin)).toEqual([stronger.cin]);
+  });
+
+  it('abstains when either of two misspelled words has ambiguous corrections', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Amberland Trading Limited'),
+      example('U12345DL2000PTC000002', 'Amberlane Trading Limited'),
+    ]);
+    expect(nameMatches('Amberlanx Trdaing', lookup)).toEqual([]);
+  });
+
+  it.each([
+    'Zqxvob Pmrgtk', 'Kaveriya Trading Zqxvob', 'Kaveryia Zqxvob', 'Kaveryia Tradnig Zqxvob', 'Manthan Aor',
+    'Private Limited', 'Va', 'Vas', 'UP',
+  ])
   ('returns no name matches for %s', (query) => {
     expect(nameMatches(query)).toEqual([]);
   });
@@ -159,6 +205,8 @@ describe('CIN search', () => {
     'U91543W81991PTC100411', // digit in a letter position
     'U9154W3B1991PTC100411', // adjacent letter and digit swap
     'U91543WB1991PTC10041!', // punctuation in a digit position
+    'U9154WB1991PTC100411', // missing digit
+    'U915437WB1991PTC100411', // extra digit
   ])('returns suggestions without an exact match for %s', (query) => {
     const result = search(query);
     expect(result).toMatchObject({ kind: 'cin', exact: null });
@@ -170,6 +218,10 @@ describe('CIN search', () => {
     for (const query of ['L00000AA2020PLC000000', 'U91543WB1991PTC100499']) {
       expect(search(query)).toEqual({ kind: 'cin', exact: null, suggestions: [] });
     }
+  });
+
+  it('keeps nearly complete CIN suggestions separate from shorter fragments', () => {
+    expect(search('U915WB1991PTC100411')).toEqual({ kind: 'name', matches: [] });
   });
 
   it('sorts equidistant suggestions and suppresses them when an exact match exists', () => {

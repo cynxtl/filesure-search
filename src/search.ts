@@ -3,6 +3,9 @@ import type { Company } from './companies.ts';
 import { isOneEditApart } from './edit-distance.ts';
 
 const MAX_QUERY_LENGTH = 160;
+const MIN_ANCHOR_LENGTH = 5;
+const MIN_SHORT_TYPO_LENGTH = 4;
+const MIN_FALLBACK_WORD_LENGTH = 6;
 const tierOrder = { exact: 0, partial: 1, fuzzy: 2 } as const;
 
 export interface NameMatch {
@@ -22,11 +25,17 @@ interface NameForm {
   literal: string;
   normalized: string;
   tokens: string[];
+  legalSuffix: 'limited' | 'private limited' | null;
 }
 
 interface PreparedName extends NameForm {
   original: string;
   field: NameMatch['field'];
+}
+
+interface PreparedCompany {
+  company: Company;
+  names: PreparedName[];
 }
 
 interface Evidence {
@@ -35,6 +44,7 @@ interface Evidence {
   literal: boolean;
   exactTokens: number;
   extraTokens: number;
+  suffixMatches: boolean;
 }
 
 interface TokenMatches {
@@ -50,9 +60,11 @@ function normalizeName(value: string): NameForm {
     .replace(/(?:^| )(?:private|pvt) (?:limited|ltd)$/u, ' private limited')
     .replace(/(?:^| )ltd$/u, ' limited')
     .trim();
-  const core = normalized.replace(/(?:^| )(?:(?:private )?limited|private|pvt)$/u, '').trim();
+  const suffix = normalized.match(/(?:^| )((?:private )?limited|private|pvt)$/u);
+  const legalSuffix = suffix ? (suffix[1] === 'limited' ? 'limited' : 'private limited') : null;
+  const core = suffix ? normalized.slice(0, suffix.index) : normalized;
   const tokens = core ? [...new Set(core.split(' '))] : [];
-  return { literal, normalized, tokens };
+  return { literal, normalized, tokens, legalSuffix };
 }
 
 function prepareName(original: string, field: NameMatch['field']): PreparedName {
@@ -75,13 +87,16 @@ function compareEvidence(left: Evidence, right: Evidence): number {
   if (tier) return tier;
   if (left.tier === 'exact') return field || Number(right.literal) - Number(left.literal);
 
-  return right.exactTokens - left.exactTokens || left.extraTokens - right.extraTokens || field;
+  return right.exactTokens - left.exactTokens ||
+    Number(right.suffixMatches) - Number(left.suffixMatches) ||
+    left.extraTokens - right.extraTokens || field;
 }
 
 function findTokenMatches(query: string[], vocabulary: Set<string>): Map<string, TokenMatches> {
   const single = query.length === 1;
   const prefixMinimum = single ? 4 : 3;
-  const typoMinimum = single ? 7 : 5;
+  const typedMinimum = single ? 6 : MIN_SHORT_TYPO_LENGTH;
+  const candidateMinimum = single ? 7 : MIN_SHORT_TYPO_LENGTH;
   const matches = new Map<string, TokenMatches>();
 
   for (const token of query) {
@@ -91,7 +106,7 @@ function findTokenMatches(query: string[], vocabulary: Set<string>): Map<string,
       if (candidate === token) continue;
       if (token.length >= prefixMinimum && candidate.startsWith(token)) {
         prefixes.add(candidate);
-      } else if (token.length >= typoMinimum && candidate.length >= typoMinimum &&
+      } else if (token.length >= typedMinimum && candidate.length >= candidateMinimum &&
                  isOneEditApart(token, candidate)) {
         typos.add(candidate);
       }
@@ -117,15 +132,20 @@ function fitsPrefixes(tokens: string[], words: string[], alternatives: Map<strin
   return true;
 }
 
-function fitsOneTypo(tokens: string[], words: string[], alternatives: Map<string, TokenMatches>): boolean {
+function fitsOneTypo(
+  tokens: string[],
+  words: string[],
+  alternatives: Map<string, TokenMatches>,
+  hasExactAnchor: boolean,
+): boolean {
   for (const token of tokens) {
     const choices = alternatives.get(token)?.typos;
-    if (!choices?.size) continue;
+    if (!choices?.size || (token.length === MIN_SHORT_TYPO_LENGTH && !hasExactAnchor)) continue;
 
     // Reserve the corrected word so a prefix cannot consume it first.
     const otherTokens = tokens.filter((other) => other !== token);
     for (const word of words) {
-      if (choices.has(word) &&
+      if ((word.length > MIN_SHORT_TYPO_LENGTH || hasExactAnchor) && choices.has(word) &&
           fitsPrefixes(otherTokens, words.filter((other) => other !== word), alternatives)) {
         return true;
       }
@@ -134,32 +154,78 @@ function fitsOneTypo(tokens: string[], words: string[], alternatives: Map<string
   return false;
 }
 
+function nameEvidence(query: NameForm, name: PreparedName, tier: NameMatch['tier'], exactTokens: number): Evidence {
+  return {
+    tier,
+    field: name.field,
+    literal: query.literal === name.literal,
+    exactTokens,
+    extraTokens: name.tokens.length - query.tokens.length,
+    suffixMatches: query.legalSuffix !== null && query.legalSuffix === name.legalSuffix,
+  };
+}
+
 function matchName(query: NameForm, name: PreparedName, alternatives: Map<string, TokenMatches>): Evidence | null {
   if (query.normalized === name.normalized) {
-    return {
-      tier: 'exact',
-      field: name.field,
-      literal: query.literal === name.literal,
-      exactTokens: query.tokens.length,
-      extraTokens: 0,
-    };
+    return nameEvidence(query, name, 'exact', query.tokens.length);
   }
   if (name.tokens.length < query.tokens.length) return null;
 
   const available = new Set(name.tokens);
-  const remaining = query.tokens.filter((token) => !available.delete(token));
+  let hasExactAnchor = false;
+  const remaining = query.tokens.filter((token) => {
+    if (!available.delete(token)) return true;
+    if (token.length >= MIN_ANCHOR_LENGTH) hasExactAnchor = true;
+    return false;
+  });
   const exactTokens = query.tokens.length - remaining.length;
   const words = [...available];
-  const partial = fitsPrefixes(remaining, words, alternatives);
-  if (!partial && !fitsOneTypo(remaining, words, alternatives)) return null;
+  if (fitsPrefixes(remaining, words, alternatives)) return nameEvidence(query, name, 'partial', exactTokens);
+  if (fitsOneTypo(remaining, words, alternatives, hasExactAnchor)) return nameEvidence(query, name, 'fuzzy', exactTokens);
+  return null;
+}
 
-  return {
-    tier: partial ? 'partial' : 'fuzzy',
-    field: name.field,
-    literal: false,
-    exactTokens,
-    extraTokens: name.tokens.length - query.tokens.length,
-  };
+function correctTwoTypos(
+  tokens: string[], vocabulary: Set<string>, alternatives: Map<string, TokenMatches>,
+): string[] | null {
+  const corrected: string[] = [];
+  let edits = 0;
+  for (const token of tokens) {
+    if (vocabulary.has(token)) {
+      corrected.push(token);
+      continue;
+    }
+    const typos = alternatives.get(token)?.typos;
+    if (token.length < MIN_FALLBACK_WORD_LENGTH || typos?.size !== 1 || edits === 2) return null;
+    const [replacement] = typos;
+    if (replacement.length < MIN_FALLBACK_WORD_LENGTH) return null;
+    corrected.push(replacement);
+    edits++;
+  }
+  return edits === 2 && new Set(corrected).size === tokens.length ? corrected : null;
+}
+
+function rankNames(prepared: PreparedCompany[], scoreName: (name: PreparedName) => Evidence | null): NameMatch[] {
+  const ranked: { match: NameMatch; evidence: Evidence }[] = [];
+  for (const { company, names } of prepared) {
+    let best: { name: PreparedName; evidence: Evidence } | undefined;
+    for (const name of names) {
+      const evidence = scoreName(name);
+      if (evidence && (!best || compareEvidence(evidence, best.evidence) < 0)) {
+        best = { name, evidence };
+      }
+    }
+    if (best) {
+      ranked.push({
+        match: { company, tier: best.evidence.tier, field: best.name.field, matchedName: best.name.original },
+        evidence: best.evidence,
+      });
+    }
+  }
+
+  // Stable sort preserves the catalog order for equal evidence.
+  ranked.sort((left, right) => compareEvidence(left.evidence, right.evidence));
+  return ranked.map(({ match }) => match);
 }
 
 export function createCompanySearch(companies: readonly Company[]): (query: string) => SearchResult {
@@ -181,7 +247,7 @@ export function createCompanySearch(companies: readonly Company[]): (query: stri
     if (query.length > MAX_QUERY_LENGTH) return { kind: 'too-long', maxLength: MAX_QUERY_LENGTH };
 
     const cin = query.replace(/\s/gu, '').replace(/[a-z]/g, (letter) => letter.toUpperCase());
-    if (cin.length === CIN_SHAPE.length) {
+    if (Math.abs(cin.length - CIN_SHAPE.length) <= 1) {
       const shape = cinShape(cin);
       if (shape === CIN_SHAPE || isOneEditApart(shape, CIN_SHAPE)) {
         const exact = byCin.get(cin) ?? null;
@@ -196,25 +262,16 @@ export function createCompanySearch(companies: readonly Company[]): (query: stri
     // Assign longer prefixes first, so a shorter prefix can still match the other word.
     nameQuery.tokens.sort((left, right) => right.length - left.length || compareText(left, right));
     const alternatives = findTokenMatches(nameQuery.tokens, vocabulary);
-    const ranked: { match: NameMatch; evidence: Evidence }[] = [];
-    for (const { company, names } of prepared) {
-      let best: { name: PreparedName; evidence: Evidence } | undefined;
-      for (const name of names) {
-        const evidence = matchName(nameQuery, name, alternatives);
-        if (evidence && (!best || compareEvidence(evidence, best.evidence) < 0)) {
-          best = { name, evidence };
-        }
-      }
-      if (best) {
-        ranked.push({
-          match: { company, tier: best.evidence.tier, field: best.name.field, matchedName: best.name.original },
-          evidence: best.evidence,
-        });
-      }
-    }
+    const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives));
+    if (matches.length || nameQuery.tokens.length < 2) return { kind: 'name', matches };
 
-    // Stable sort preserves the catalog order for equal evidence.
-    ranked.sort((left, right) => compareEvidence(left.evidence, right.evidence));
-    return { kind: 'name', matches: ranked.map(({ match }) => match) };
+    const corrected = correctTwoTypos(nameQuery.tokens, vocabulary, alternatives);
+    if (!corrected) return { kind: 'name', matches };
+    return {
+      kind: 'name',
+      matches: rankNames(prepared, (name) => corrected.every((token) => name.tokens.includes(token))
+        ? nameEvidence(nameQuery, name, 'fuzzy', corrected.length - 2)
+        : null),
+    };
   };
 }
