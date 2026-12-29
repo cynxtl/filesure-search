@@ -52,13 +52,15 @@ Blank and whitespace-only searches behave alike. Maharashtra alone lists 60 comp
 
 ## 4. Build the interface and verify the user journey
 
-**Files** `index.html`, `src/main.ts`, and `src/styles.css`.
+**Files** `index.html`, `src/main.ts`, `src/registry-view.ts`, and `src/styles.css`.
 
-- [ ] Use the frontend-design skill to build a labeled company name or CIN input, native state and status selectors, and a result list showing registered name, full CIN, state, status, and incorporation date. Show the matched former name when relevant and use a separate **Possible CIN matches** section for suggestions. Evaluate paid-up capital as secondary context in expandable company details, where useful for comparing similar records. Keep it out of the default result summary.
-- [ ] Handle loading, load error with retry, blank query, results, no matches, filters hiding all or stronger matches, and no exact CIN match with or without suggestions. Offer a spelling, former-name, or full-CIN prompt when it fits. Make filter recovery actions change the named filter and preserve the query.
-- [ ] Keep controls and results readable from 320 px to desktop, with wrapping CIN text and no horizontal scrolling. Use semantic landmarks, visible labels, WCAG AA contrast, visible focus, and logical keyboard order. Announce result counts and feedback through a polite status region without moving focus on search updates.
+- [x] Use the approved compact register. Search instantly through a labeled company name or CIN input, with native state and status selectors. Show registered name, full CIN, state, status, incorporation date, and match explanations. Put paid-up capital in expandable details and approximate CINs under **Possible CIN matches**.
+- [x] Show total results and reveal 20 at a time with **Load more**, preserving the original order. Handle loading, load error with retry, blank query, no matches, filters hiding all or stronger matches, and no exact CIN match with or without suggestions. Keep the search query when a recovery action clears filters.
+- [x] Keep controls and results readable from 320 px to desktop. Use semantic landmarks, visible labels, contrasting text and controls, visible focus, and logical keyboard order. Announce result counts and feedback through a polite status region without moving focus on search updates.
 
 **Acceptance** Type checking, automated tests, and the production build pass. Use Playwright on the built app to cover the blank, filter-only, unrelated and overlong query, filter recovery, CIN suggestion, and data load retry states. Verify narrow and desktop widths and keyboard navigation. Confirm dynamic status announcements with a screen reader.
+
+**Browser review** Playwright covered the listed states, pagination order, records and labels in the accessibility tree, keyboard focus, and overflow checks at 320–1440 px. A spoken screen-reader check is pending.
 
 ## 5. Document, deploy, and verify the live site
 

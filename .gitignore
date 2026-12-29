@@ -1,3 +1,5 @@
 node_modules/
 dist/
 public/companies.json
+output/playwright/
+.playwright-cli/
