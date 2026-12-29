@@ -15,6 +15,21 @@ npm run dev
 
 Open the local URL printed by Vite. The dev and build commands validate the original CSV and generate `public/companies.json`.
 
+## Development catalog
+
+Copy [.env.example](.env.example) to `.env.local` if it does not exist. Set `DATABASE_MIGRATION_URL` to the direct development-branch connection and set `NEON_DEVELOPMENT_ENDPOINT` to the compute ID confirmed independently in Neon. The database commands reject other compute IDs and pooled migration connections. Keep the pooled `DATABASE_URL` reserved for the runtime role.
+
+```sh
+npm run db:migrate
+npm run db:import -- --file companies.csv
+npm run db:verify
+```
+
+The import validates a complete CSV snapshot, then replaces the catalog in one transaction. A missing CIN is removed from the target catalog, so use a complete export for future updates. The source CSV stays unchanged. `db:verify` expects the original fixture and checks all fields, read-only permissions, concurrent visibility, the import lock, and rollback on the confirmed development compute.
+
+The migration creates `filesure_runtime` with read access to the catalog tables and no password. We’ll set its development password and use its pooled connection when the search endpoint is ready. Keep connection values in ignored local files or server-side secrets.
+
+
 ## Architecture and search
 
 - [Data preparation](scripts/prepare-data.ts) validates required fields and CIN uniqueness, preserves display values, and derives state and status options. `companies.csv` stays read-only.

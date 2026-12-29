@@ -52,7 +52,7 @@ interface TokenMatches {
   typos: Set<string>;
 }
 
-function normalizeName(value: string): NameForm {
+export function normalizeName(value: string): NameForm {
   const literal = value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
   const normalized = literal
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')

@@ -13,7 +13,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prebuild": "npm run prepare:data",
-    "build": "vite build"
+    "build": "vite build",
+    "db:migrate": "node --env-file=.env.local scripts/migrate-db.ts",
+    "db:import": "node --env-file=.env.local scripts/import-companies.ts",
+    "db:verify": "node --env-file=.env.local scripts/verify-catalog.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
@@ -21,5 +24,8 @@
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
   }
 }
