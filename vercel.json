@@ -3,5 +3,14 @@
   "framework": "vite",
   "installCommand": "npm ci --include=dev",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "regions": [
+    "sin1"
+  ],
+  "functions": {
+    "api/search.ts": {
+      "maxDuration": 10,
+      "supportsCancellation": true
+    }
+  }
 }

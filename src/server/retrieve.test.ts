@@ -32,6 +32,7 @@ it('looks up an exact CIN once and keeps its identity after filtering', async ()
   const db = sessionWithCompany();
   const result = await searchIndexed(db, company.cin.toLowerCase());
   expect(result).toEqual({ kind: 'cin', exact: company, suggestions: [] });
+  expect(db.query).toHaveBeenNthCalledWith(1, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   expect(db.query.mock.calls.map(([sql]) => sql.split(' ')[0])).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
   expect(createCompanyFilter([])(result, { state: 'Delhi' })).toMatchObject({
     kind: 'cin-exact', company: null, diagnostics: { kind: 'all-hidden', hiddenCount: 1 },

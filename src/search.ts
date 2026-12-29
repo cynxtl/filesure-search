@@ -2,7 +2,7 @@ import { CIN_SHAPE, cinShape, compareCompanies, compareText } from './companies.
 import type { Company } from './companies.ts';
 import { isOneEditApart, isWithinTwoEdits } from './edit-distance.ts';
 
-const MAX_QUERY_LENGTH = 160;
+export const MAX_QUERY_LENGTH = 160;
 const MIN_ANCHOR_LENGTH = 5;
 const MIN_SHORT_TYPO_LENGTH = 4;
 const MIN_FALLBACK_WORD_LENGTH = 6;

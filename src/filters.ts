@@ -31,7 +31,7 @@ export interface FilterDiagnostics {
 export type FilteredSearchResult =
   | Extract<SearchResult, { kind: 'blank' | 'too-long' }>
   | { kind: 'browse'; companies: Company[]; diagnostics: FilterDiagnostics }
-  | { kind: 'name'; matches: NameMatch[]; diagnostics: FilterDiagnostics }
+  | { kind: 'name'; matches: NameMatch[]; spellingSuggestion?: string; diagnostics: FilterDiagnostics }
   | { kind: 'cin-exact'; company: Company | null; diagnostics: FilterDiagnostics }
   | { kind: 'cin-suggestions'; suggestions: Company[]; diagnostics: FilterDiagnostics };
 
@@ -126,7 +126,9 @@ export function createCompanyFilter(companies: readonly Company[]) {
         const { visible, diagnostics } = filterCandidates(
           result.matches, filters, (match) => match.company, (match) => match.tier,
         );
-        return { kind: 'name', matches: visible, diagnostics };
+        return result.spellingSuggestion
+          ? { kind: 'name', matches: visible, spellingSuggestion: result.spellingSuggestion, diagnostics }
+          : { kind: 'name', matches: visible, diagnostics };
       }
       case 'cin': {
         if (result.exact) {

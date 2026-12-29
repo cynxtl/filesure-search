@@ -1,8 +1,8 @@
 import type { Company } from './companies.ts';
 import type { CompanyFilters, FilterDiagnostics, FilteredSearchResult } from './filters.ts';
 import type { NameMatch } from './search.ts';
+import type { SearchPagination } from './search-api.ts';
 
-const PAGE_SIZE = 20;
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 });
@@ -39,7 +39,10 @@ function recoveryMessage(result: FilteredSearchResult, diagnostics: FilterDiagno
   return `Your filters hide ${hidden}.`;
 }
 
-export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)[]) => void) {
+export function createRegistryView(
+  onClearFilters: (keys: (keyof CompanyFilters)[]) => void,
+  onLoadMore: () => void,
+) {
   const title = document.querySelector<HTMLHeadingElement>('#results-title')!;
   const count = document.querySelector<HTMLParagraphElement>('#result-count')!;
   const announcement = document.querySelector<HTMLParagraphElement>('#announcement')!;
@@ -52,8 +55,6 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
   const loadMore = document.querySelector<HTMLButtonElement>('#load-more')!;
   const suggestionsTitle = 'Possible CIN matches';
 
-  let rows: Row[] = [];
-  let shown = 0;
   let pendingAnnouncement: number | undefined;
 
   function announce(text: string) {
@@ -85,8 +86,6 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
     register.hidden = true;
     more.hidden = true;
     records.replaceChildren();
-    rows = [];
-    shown = 0;
   }
 
   function makeRow({ company, match }: Row) {
@@ -114,17 +113,33 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
     return fragment;
   }
 
-  function appendPage(focusNewRow = false) {
-    const start = shown;
+  function resultRows(result: FilteredSearchResult): Row[] {
+    switch (result.kind) {
+      case 'name': return result.matches.map((match) => ({ company: match.company, match }));
+      case 'browse': return result.companies.map((company) => ({ company }));
+      case 'cin-exact': return result.company ? [{ company: result.company }] : [];
+      case 'cin-suggestions': return result.suggestions.map((company) => ({ company }));
+      default: return [];
+    }
+  }
+
+  function appendResults(result: FilteredSearchResult, pagination: SearchPagination, focusNewRow = true) {
+    if (focusNewRow) {
+      message.hidden = true;
+      if (result.kind === 'cin-suggestions' && result.suggestions.length) {
+        showMessage('No exact CIN match', 'Compare the full CINs below with the number you entered.');
+      }
+    }
+    const start = records.children.length;
     const page = document.createDocumentFragment();
-    for (const row of rows.slice(start, start + PAGE_SIZE)) page.append(makeRow(row));
+    for (const row of resultRows(result)) page.append(makeRow(row));
     records.append(page);
-    shown = Math.min(start + PAGE_SIZE, rows.length);
-    const total = countLabel(rows.length, 'company', 'companies');
-    count.textContent = shown < rows.length ? `Showing ${shown} of ${total}` : total;
+    const shown = records.children.length;
+    const total = countLabel(pagination.total, 'company', 'companies');
+    count.textContent = shown < pagination.total ? `Showing ${shown} of ${total}` : total;
     count.hidden = false;
-    register.hidden = !rows.length;
-    more.hidden = shown >= rows.length;
+    register.hidden = !shown;
+    more.hidden = pagination.page >= pagination.totalPages;
 
     if (focusNewRow) {
       records.children[start]?.querySelector<HTMLElement>('.company-name')?.focus();
@@ -132,13 +147,13 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
     }
   }
 
-  loadMore.addEventListener('click', () => appendPage(true));
+  loadMore.addEventListener('click', onLoadMore);
 
-  function render(result: FilteredSearchResult, filters: CompanyFilters) {
+  function render(result: FilteredSearchResult, filters: CompanyFilters, pagination?: SearchPagination) {
     reset();
 
     if (result.kind === 'blank') {
-      showMessage('Search for a company', 'Enter a name or CIN above, or select a state or status to browse.');
+      showMessage('Search for a company', 'Enter a registered name, former name, or CIN above.');
       announce('Ready to search.');
       return;
     }
@@ -170,11 +185,7 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
     }
 
     switch (result.kind) {
-      case 'browse':
-        rows = result.companies.map((company) => ({ company }));
-        break;
       case 'name':
-        rows = result.matches.map((match) => ({ company: match.company, match }));
         if (diagnostics.kind === 'no-candidates') {
           feedback = 'No companies match your search.';
           showMessage(feedback, 'Try a shorter name, a former name, or a full CIN.');
@@ -183,7 +194,6 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
       case 'cin-exact':
         if (result.company) {
           title.textContent = 'Exact CIN match';
-          rows = [{ company: result.company }];
         }
         break;
       case 'cin-suggestions':
@@ -193,20 +203,24 @@ export function createRegistryView(onClearFilters: (keys: (keyof CompanyFilters)
           showMessage('No exact CIN match', result.suggestions.length
             ? 'Compare the full CINs below with the number you entered.'
             : 'Clear a filter above to see possible CIN matches.');
-          rows = result.suggestions.map((company) => ({ company }));
         } else {
           showMessage('No exact CIN match', 'Check the number or search by company name.');
         }
         break;
     }
 
-    appendPage();
+    if (pagination) appendResults(result, pagination, false);
     const resultFeedback = result.kind === 'cin-exact' && result.company ? 'Exact CIN match.' : '';
     announce([count.textContent + '.', resultFeedback, feedback].filter(Boolean).join(' '));
   }
 
   return {
     render,
+    appendResults,
+    pageError() {
+      showMessage('More companies could not be loaded', 'Try Load more again.');
+      announce('More companies could not be loaded.');
+    },
     loading() {
       reset();
       showMessage('Loading companies…');

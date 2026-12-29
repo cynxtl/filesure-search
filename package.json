@@ -8,11 +8,9 @@
   },
   "scripts": {
     "prepare:data": "node scripts/prepare-data.ts",
-    "predev": "npm run prepare:data",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prebuild": "npm run prepare:data",
     "build": "vite build",
     "db:migrate": "node --env-file=.env.local scripts/migrate-db.ts",
     "db:import": "node --env-file=.env.local scripts/import-companies.ts",

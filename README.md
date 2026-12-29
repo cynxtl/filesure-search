@@ -1,10 +1,10 @@
 # FileSure Company Search
 
-A static company lookup for CAs, lawyers, and business owners who have an incomplete name, a former name, or a slightly mistyped company identification number (CIN). The supplied CSV contains 600 fictional records.
+Search 600 fictional companies by registered name, former name, or CIN. The current public demo runs v1 from `main`.
 
-[Open the live FileSure demo](https://filesure-search-ten.vercel.app/)
+[Open the v1 demo](https://filesure-search-ten.vercel.app/)
 
-## Setup
+## Run v2 locally
 
 Use Node.js 22.18 or a newer 22.x release.
 
@@ -13,11 +13,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. The dev and build commands validate the original CSV and generate `public/companies.json`.
+Use the local Vite URL. The browser calls `/api/search` to load filter options and search pages. Vite serves the same endpoint during development and production preview.
 
-## Development catalog
-
-Copy [.env.example](.env.example) to `.env.local` if it does not exist. Set `DATABASE_MIGRATION_URL` to the direct development-branch connection and set `NEON_DEVELOPMENT_ENDPOINT` to the compute ID confirmed independently in Neon. The database commands reject other compute IDs and pooled migration connections. Keep the pooled `DATABASE_URL` reserved for the runtime role.
+Copy [.env.example](.env.example) to `.env.local` if needed. Set `DATABASE_MIGRATION_URL` to the direct development connection for imports and migrations. Add the independently confirmed development compute ID as `NEON_DEVELOPMENT_ENDPOINT`. Set `DATABASE_URL` to the pooled TLS URL for the existing `filesure_runtime` role. Use a trusted external SQL client for first-time password initialization, then use the Neon console for rotations. Keep both URLs in the ignored local file or a server-side secret store.
 
 ```sh
 npm run db:migrate
@@ -25,39 +23,31 @@ npm run db:import -- --file companies.csv
 npm run db:verify
 ```
 
-The import validates a complete CSV snapshot, then replaces the catalog in one transaction. A missing CIN is removed from the target catalog, so use a complete export for future updates. The source CSV stays unchanged. `db:verify` expects the original fixture and checks all fields, read-only permissions, concurrent visibility, the import lock, and rollback on the confirmed development compute.
+The import validates and atomically replaces the complete catalog snapshot. Apply it with a complete CSV export when company records change. Catalog updates take effect on subsequent requests without rebuilding the frontend. [Neon role management](https://neon.com/docs/manage/roles)
 
-The migration creates `filesure_runtime` with read access to the catalog tables and no password. We’ll set its development password and use its pooled connection when the search endpoint is ready. Keep connection values in ignored local files or server-side secrets.
+## Search and API
 
+- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies state and status filters, and returns 20 results plus totals and recovery counts. The client downloads only the requested page.
+- Exact registered names rank above exact former names, which rank above fuzzy registered names. Token and prefix matching handle incomplete queries. Indexed deletion keys find potential typos, including adjacent swaps. Global spelling ambiguity and context still control whether a typo can be accepted.
+- Exact CINs use indexed equality. A missing exact CIN can produce separate one-edit suggestions. An exact CIN hidden by filters remains an exact-match result with recovery information.
+- `GET /api/search` accepts `q`, `state`, `status`, and a positive integer `page`. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
+- One repeatable-read transaction per search protects against concurrent catalog changes. Numbered pages are stable on a fixed catalog. An import between requests can change the contents of later pages. The Neon WebSocket client supports the dependent queries inside that transaction through the pooled endpoint.
 
-## Architecture and search
-
-- [Data preparation](scripts/prepare-data.ts) validates required fields and CIN uniqueness, preserves display values, and derives state and status options. `companies.csv` stays read-only.
-- [Search](src/search.ts) builds a CIN map and tokenizes company names once. It ranks normalized complete names first, then token and prefix matches, then close spelling matches. Exact current names outrank exact former names, and exact former names outrank fuzzy current names. Explicit legal suffixes help resolve close matches. Record order is deterministic.
-- A typo may be one insertion, deletion, substitution, or adjacent transposition. Short words require stronger evidence. Two unambiguous word corrections are attempted only when standard matching finds no results. A nearly complete CIN can suggest a record one edit away, with a separate **Possible CIN matches** label. Exact CINs remain exact lookups even when filters exclude them.
-- [Filtering](src/filters.ts) reuses ranked candidates and reports what clearing each filter would recover. [The interface](src/main.ts) shows full CINs and incorporation dates for comparison, explains relevant matches, and reveals 20 records at a time in rank order.
-
-## Trade-offs
-
-The browser downloads the catalog once and searches locally, which keeps this 600-record demo simple to host. Site visitors can download the full fictional catalog. Larger or access-controlled catalogs would call for a separate evaluation of indexing, updates, and server-side search. Queries are capped at 160 characters after trimming. General partial CIN lookup is outside the current scope. Ambiguous spellings may return no results, and identical registered names still require the user to compare CINs or incorporation dates.
-
-## Evaluation and testing
+## Evaluation and verification
 
 ```sh
-npm run typecheck
 npm test
+npm run typecheck
 npm run build
-node scripts/evaluate-search.ts --examples
+node --env-file=.env.local scripts/verify-search-api.ts --runtime
 ```
 
-The dataset sweep recovered 600/600 exact registered names, 90/90 exact former-name records, and 600/600 exact CINs. It recovered 61/61 short-word transpositions with supporting name context, 526/690 two-word transpositions, and 600/600 CINs in each one-character insertion and deletion cohort. The intended records in the CIN typo cohorts were suggestions. All 60 negative queries and 690 unrelated-extra-word cases returned zero results. These are controlled mutations of this dataset.
+The [indexed retrieval report](docs/v2-milestone-3-indexed-search.md) records 100% ordered parity on the tested original and synthetic workloads and documents the costs of common terms. The [relevance report](docs/v2-milestone-1-relevance.md) records the spelling precision and recall baseline. The runtime check verifies the actual pooled credential, including write denial, and checks pagination, filters, former names, and CIN behavior. Spoken screen-reader announcements still need a manual check.
 
-The automated suite exercises data validation, search ranking, and filter diagnostics. The production preview was also checked with Playwright for the search and recovery flows, paging, keyboard navigation, live-region updates in Chromium’s accessibility tree, and layouts from 320 to 1440 px. Spoken screen-reader announcements still need a manual check.
+## Vercel configuration
 
-## Deploy on Vercel
+The [Vercel configuration](vercel.json) uses Node.js 22.x from `package.json`, a Singapore function region, and Vite's `dist/` output. The frontend build uses neither the source CSV nor generated catalog JSON.
 
-Import this GitHub repository into Vercel and select the branch to serve in production. The checked-in [Vercel configuration](vercel.json) selects Vite, installs with `npm ci --include=dev`, and runs `npm run build`. The build generates the catalog from `companies.csv` before Vite writes the site to `dist/`. The project uses Node.js 22.x and needs no environment variables.
+For a v2 preview, configure `DATABASE_URL` as a sensitive, server-only variable scoped to the v2 preview branch and point it to the isolated Neon development pool. Set `NEON_DEVELOPMENT_ENDPOINT` to the matching compute ID. Keep the direct migration credential local. The v1 production demo uses its existing configuration.
 
-The live demo deploys from `main`. Playwright verified that the public HTTPS site loads all 600 records and supports name search, former-name matches, exact and possible CIN matches, filter recovery, and mobile use.
-
-To preview the same output locally, run `npm run build` and then `npm exec -- vite preview`.
+To run a local production preview, use `npm run build` followed by `npm exec -- vite preview`.
