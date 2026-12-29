@@ -1,3 +1,5 @@
+import { compareText, type Company } from '../companies.ts';
+import type { SearchFacets } from '../filters.ts';
 import { createCompanyFilter } from '../filters.ts';
 import type { SearchRequest, SearchResponse } from '../search-api.ts';
 import type { SearchResult } from '../search.ts';
@@ -12,7 +14,7 @@ interface SearchSource {
   options(): Promise<NonNullable<SearchResponse['options']>>;
 }
 
-export async function searchPage(source: SearchSource, { query, filters, page }: SearchRequest): Promise<SearchResponse> {
+export async function searchPage(source: SearchSource, { query, filters, page, sort = "relevance" }: SearchRequest): Promise<SearchResponse> {
   if (!query) {
     return {
       result: { kind: 'blank' },
@@ -21,7 +23,23 @@ export async function searchPage(source: SearchSource, { query, filters, page }:
     };
   }
 
-  const result = filter(await source.search(query), filters);
+  const facets: SearchFacets = { state: {}, status: {}, type: {}, incorporated: null, capital: null };
+  const result = filter(await source.search(query), filters, facets);
+  const compare = (a: Company, b: Company): number => {
+    switch (sort) {
+      case 'name-asc': return compareText(a.name.toLowerCase(), b.name.toLowerCase());
+      case 'name-desc': return compareText(b.name.toLowerCase(), a.name.toLowerCase());
+      case 'date-asc': return compareText(a.incorporated, b.incorporated);
+      case 'date-desc': return compareText(b.incorporated, a.incorporated);
+      case 'capital-asc': return a.paidUpCapitalInr - b.paidUpCapitalInr;
+      case 'capital-desc': return b.paidUpCapitalInr - a.paidUpCapitalInr;
+      default: return 0;
+    }
+  };
+  if (sort !== 'relevance') {
+    if (result.kind === 'name') result.matches.sort((a, b) => compare(a.company, b.company));
+    if (result.kind === 'cin-suggestions') result.suggestions.sort(compare);
+  }
   const total = 'diagnostics' in result ? result.diagnostics.visibleCount : 0;
   const start = (page - 1) * pageSize;
   const end = start + pageSize;
@@ -29,7 +47,7 @@ export async function searchPage(source: SearchSource, { query, filters, page }:
   if (result.kind === 'cin-suggestions') result.suggestions = result.suggestions.slice(start, end);
   if (result.kind === 'cin-exact' && page > 1) result.company = null;
 
-  return { result, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
+  return { result, facets, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
 }
 
 export function searchCatalog(session: SqlSession, request: SearchRequest): Promise<SearchResponse> {

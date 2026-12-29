@@ -27,10 +27,10 @@ The import validates and atomically replaces the complete catalog snapshot. Appl
 
 ## Search and API
 
-- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies state and status filters, and returns 20 results plus totals and recovery counts. The client downloads only the requested page. The register shows numbered navigation and expandable company cards.
+- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies state and status filters, and returns 20 results plus totals and recovery counts. The client downloads only the requested page. The register shows numbered pages and expandable cards with company type and paid-up capital visible.
 - Exact registered names rank above exact former names, which rank above fuzzy registered names. Token and prefix matching handle incomplete queries. Indexed deletion keys find potential typos, including adjacent swaps. Global spelling ambiguity and context still control whether a typo can be accepted.
 - Exact CINs use indexed equality. A missing exact CIN can produce separate one-edit suggestions. An exact CIN hidden by filters remains an exact-match result with recovery information.
-- `GET /api/search` accepts `q`, `state`, `status`, and a positive integer `page`. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
+- `GET /api/search` accepts `q`, `state`, `status`, and a positive integer `page`. Repeat state, status, or type parameters for multiple values in a group. The endpoint also accepts incorporation and capital bounds and a sort option. Facet counts apply the other filters across all results. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
 - One repeatable-read transaction per search protects against concurrent catalog changes. Numbered pages are stable on a fixed catalog. An import between requests can change the contents of later pages. The Neon WebSocket client supports the dependent queries inside that transaction through the pooled endpoint.
 
 ## Evaluation and verification

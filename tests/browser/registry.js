@@ -5,8 +5,9 @@ async (page) => {
   };
   const attach = (target) => ({
     query: target.getByRole('searchbox'),
-    state: target.getByLabel('State', { exact: true }),
-    status: target.getByLabel('Status', { exact: true }),
+    filterButton: target.getByRole('button', { name: 'Filters', exact: true }),
+    state: target.locator('#state-options label').filter({ hasText: /^Maharashtra/ }).locator('input'),
+    status: target.locator('#status-options').getByRole('checkbox', { name: /^Active/ }),
     records: target.locator('#records .record'),
     cins: () => target.locator('#records .company-cin').allTextContents(),
     count: (text) => target.getByText(text, { exact: true }).first().waitFor(),
@@ -19,16 +20,16 @@ async (page) => {
   await page.reload();
   const desktop = attach(page);
   await page.getByText('Search for a company', { exact: true }).waitFor();
-  assert(await desktop.state.isDisabled() && await desktop.status.isDisabled(), 'Blank filters are enabled');
+  assert(await desktop.filterButton.isDisabled(), 'Blank filters are enabled');
   await desktop.query.fill('x'.repeat(161));
   await page.getByText('Shorten your search').waitFor();
-  assert(await desktop.query.getAttribute('aria-invalid') === 'true' && await desktop.state.isDisabled(), 'Long search is not invalid');
+  assert(await desktop.query.getAttribute('aria-invalid') === 'true' && await desktop.filterButton.isDisabled(), 'Long search is not invalid');
   await desktop.query.fill('...');
-  assert(await desktop.state.isDisabled(), 'Punctuation enables filters');
+  assert(await desktop.filterButton.isDisabled(), 'Punctuation enables filters');
 
   await desktop.query.fill('Kaveriya Trading Private Limited');
   await desktop.count('6 companies');
-  assert(await desktop.state.isEnabled(), 'Valid search did not enable filters');
+  assert(await desktop.filterButton.isEnabled(), 'Valid search did not enable filters');
   const duplicates = desktop.records.filter({ has: page.getByRole('heading', { name: 'Kaveriya Trading Private Limited', exact: true }) });
   assert(await duplicates.count() > 1, 'Duplicate names were collapsed');
   assert(new Set(await desktop.cins()).size === await desktop.records.count(), 'Rows do not have distinct CINs');
@@ -36,22 +37,25 @@ async (page) => {
   const cin = await first.locator('.company-cin').innerText();
   await first.locator('summary').focus();
   await page.keyboard.press('Enter');
+  await first.getByText('No former name recorded').waitFor();
   await first.getByText('Paid-up capital').waitFor();
+  await first.getByText('Private limited', { exact: true }).waitFor();
   assert(await first.evaluate((element) => getComputedStyle(element).borderTopColor) === 'rgb(0, 100, 82)', 'Expanded card lacks its highlight');
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: 'output/playwright/v2-registry-desktop.png' });
+  await page.screenshot({ path: 'output/playwright/v2-facets-desktop.png' });
   await duplicates.nth(1).locator('summary').press('Space');
   assert(!await first.locator('details').evaluate((element) => element.open), 'Prior card did not collapse');
 
-  await desktop.state.selectOption('Maharashtra');
+  await desktop.filterButton.click();
+  await desktop.state.check();
   await desktop.count('2 companies');
-  await desktop.status.selectOption('Active');
+  await desktop.status.check();
   await page.getByRole('button', { name: 'Clear status filter (2)' }).click();
   await desktop.count('2 companies');
-  assert(await desktop.state.inputValue() === 'Maharashtra', 'Recovery cleared the wrong filter');
+  assert(await desktop.state.isChecked(), 'Recovery cleared the wrong filter');
 
   await page.getByRole('button', { name: 'Clear search' }).click();
-  assert(await desktop.state.isDisabled() && await desktop.state.inputValue() === '', 'Clearing search did not reset filters');
+  assert(await desktop.filterButton.isDisabled() && !await desktop.state.isChecked(), 'Clearing search did not reset filters');
   const typed = [];
   const trackTyping = (request) => {
     const url = new URL(request.url());
@@ -83,11 +87,37 @@ async (page) => {
   assert(await page.locator('#results-title').evaluate((element) => document.activeElement === element), 'Explicit navigation did not focus results');
   await page.getByRole('status').filter({ hasText: 'Showing 21–33 of 33 companies' }).waitFor();
 
+  await desktop.filterButton.click();
+  const publicType = page.locator('#type-options').getByRole('checkbox', { name: /^Public limited/ });
+  await page.locator('#type-options').getByText('3', { exact: true }).waitFor();
+  await page.screenshot({ path: 'output/playwright/v2-facets-desktop.png' });
+  await publicType.check();
+  await desktop.count('3 companies');
+  await page.locator('#type-options').getByText('30', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Remove Company type: Public limited filter' }).click();
+  await desktop.count('Showing 1–20 of 33 companies');
+  await page.getByLabel('Sort by').selectOption('name-desc');
+  await desktop.count('Showing 1–20 of 33 companies');
+  const names = await desktop.records.locator('.company-name').allTextContents();
+  assert(names.every((name, i) => !i || names[i - 1].toLowerCase() >= name.toLowerCase()), 'Name order does not descend');
+  await page.getByLabel('Minimum').fill('20000000');
+  await page.getByLabel('Maximum').fill('10000000');
+  await page.getByRole('button', { name: 'Apply ranges' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Maximum capital' }).waitFor();
+  await page.getByLabel('Maximum').fill('');
+  await page.getByRole('button', { name: 'Apply ranges' }).click();
+  await page.getByRole('button', { name: /Remove Paid-up capital/ }).waitFor();
+  await page.getByRole('button', { name: /Remove Paid-up capital/ }).click();
+  await desktop.count('Showing 1–20 of 33 companies');
+  await page.getByLabel('Sort by').selectOption('relevance');
+  await desktop.filterButton.click();
+
   await desktop.query.fill('Everline Fods');
   await page.getByText(/Former name match:.*close spelling/).first().waitFor();
   await desktop.query.fill(cin);
   await page.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
-  await desktop.state.selectOption('Delhi');
+  await desktop.filterButton.click();
+  await page.locator('#state-options').getByRole('checkbox', { name: /^Delhi/ }).check();
   await page.getByText('Your filters hide the exact CIN match.', { exact: true }).first().waitFor();
   assert(!await page.getByRole('heading', { name: 'Possible CIN matches' }).count(), 'Hidden exact CIN became a suggestion');
   await page.getByRole('button', { name: 'Clear search' }).click();
@@ -107,17 +137,24 @@ async (page) => {
     await mobilePage.goto(url);
     const mobile = attach(mobilePage);
     await mobilePage.getByText('Search for a company', { exact: true }).waitFor();
+    assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
     await mobile.query.fill('Kaveriya Trading Private Limited');
     await mobile.count('6 companies');
     await mobile.records.nth(0).locator('summary').tap();
+    await mobile.records.nth(0).locator('details[open]').waitFor();
     await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
     assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), '320px cards overflow the viewport');
     await mobilePage.evaluate(() => window.scrollTo(0, 0));
-    await mobilePage.screenshot({ path: 'output/playwright/v2-registry-mobile.png' });
-    await mobile.state.selectOption('Maharashtra');
-    await mobile.status.selectOption('Active');
+    await mobilePage.screenshot({ path: 'output/playwright/v2-facets-mobile.png' });
+    await mobile.filterButton.tap();
+    assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), 'Open filters overflow 320px');
+    await mobilePage.screenshot({ path: 'output/playwright/v2-facets-mobile.png' });
+    await mobile.state.check();
+    await mobile.status.check();
     await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).tap();
     await mobile.count('2 companies');
+    await mobilePage.getByRole('button', { name: 'Remove State: Maharashtra filter' }).tap();
+    await mobile.count('6 companies');
     await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
     await mobile.query.fill('xmantha');
     await mobilePage.getByRole('button', { name: /Search for/ }).tap();

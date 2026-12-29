@@ -1,9 +1,13 @@
-import type { CompanyFilters, FilteredSearchResult } from './filters.ts';
+import type { CompanyFilters, FilteredSearchResult, SearchFacets } from './filters.ts';
+
+export const searchSorts = ['relevance', 'name-asc', 'name-desc', 'date-desc', 'date-asc', 'capital-desc', 'capital-asc'] as const;
+export type SearchSort = typeof searchSorts[number];
 
 export interface SearchRequest {
   query: string;
   filters: CompanyFilters;
   page: number;
+  sort?: SearchSort;
 }
 
 export interface SearchPagination {
@@ -16,5 +20,6 @@ export interface SearchPagination {
 export interface SearchResponse {
   result: FilteredSearchResult;
   pagination: SearchPagination;
+  facets?: SearchFacets;
   options?: { states: string[]; statuses: string[] };
 }

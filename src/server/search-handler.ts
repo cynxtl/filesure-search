@@ -1,21 +1,43 @@
+import { companyTypes, type CompanyType } from '../companies.ts';
+import { validDate } from '../filters.ts';
 import { MAX_QUERY_LENGTH } from '../search.ts';
-import type { SearchRequest, SearchResponse } from '../search-api.ts';
+import { searchSorts, type SearchSort, type SearchRequest, type SearchResponse } from '../search-api.ts';
 
 type Search = (request: SearchRequest, signal: AbortSignal) => Promise<SearchResponse>;
 
 function parseRequest(url: URL): SearchRequest | null {
   if (url.search.length > 4096) return null;
   const params = url.searchParams;
-  const fields = ['q', 'state', 'status', 'page'];
-  if ([...params.keys()].some((key) => !fields.includes(key) || params.getAll(key).length > 1)) return null;
+  const repeated = ['state', 'status', 'type'];
+  const scalar = ['q', 'page', 'sort', 'incorporatedFrom', 'incorporatedTo', 'capitalMin', 'capitalMax'];
+  for (const key of new Set(params.keys())) {
+    const count = params.getAll(key).length;
+    if (repeated.includes(key) ? count > 32 : !scalar.includes(key) || count > 1) return null;
+  }
+  const values = (key: string) => [...new Set(params.getAll(key).map((value) => value.trim()).filter(Boolean))];
   const query = (params.get('q') ?? '').trim();
-  const state = (params.get('state') ?? '').trim();
-  const status = (params.get('status') ?? '').trim();
+  const state = values('state');
+  const status = values('status');
+  const type = values('type');
+  const sort = params.get('sort') ?? 'relevance';
   const rawPage = params.get('page') ?? '1';
   const page = Number(rawPage);
-  if (query.length > MAX_QUERY_LENGTH || state.length > 120 || status.length > 120 ||
-      !/^[1-9][0-9]*$/u.test(rawPage) || !Number.isSafeInteger(page * 20)) return null;
-  return { query, filters: { state: state || undefined, status: status || undefined }, page };
+  const from = params.get('incorporatedFrom') ?? undefined;
+  const to = params.get('incorporatedTo') ?? undefined;
+  const lower = params.get('capitalMin');
+  const upper = params.get('capitalMax');
+  const integer = (value: string | null) => value === null || (/^\d+$/u.test(value) && Number.isSafeInteger(Number(value)));
+  const min = lower === null ? undefined : Number(lower);
+  const max = upper === null ? undefined : Number(upper);
+  if (query.length > MAX_QUERY_LENGTH || [...state, ...status].some((value) => value.length > 120) ||
+      type.some((value) => !Object.hasOwn(companyTypes, value)) || !searchSorts.includes(sort as SearchSort) ||
+      !/^[1-9][0-9]*$/u.test(rawPage) || !Number.isSafeInteger(page * 20) ||
+      (from !== undefined && !validDate(from)) || (to !== undefined && !validDate(to)) ||
+      (from !== undefined && to !== undefined && from > to) || !integer(lower) || !integer(upper) ||
+      (min !== undefined && max !== undefined && min > max)) return null;
+  return { query, page, sort: sort as SearchSort, filters: {
+    state, status, type: type as CompanyType[], incorporated: { min: from, max: to }, capital: { min, max },
+  } };
 }
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {

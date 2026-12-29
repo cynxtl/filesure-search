@@ -31,32 +31,68 @@
           </div>
           <p id="query-note" class="query-note" hidden></p>
 
-          <div class="filters">
-            <div class="filter-field">
-              <label for="state">State</label>
-              <select id="state" disabled><option value="">All states</option></select>
-            </div>
-            <div class="filter-field">
-              <label for="status">Status</label>
-              <select id="status" disabled><option value="">All statuses</option></select>
-            </div>
-            <button id="reset-filters" class="quiet-button" type="button" hidden>Clear filters</button>
-          </div>
         </form>
       </section>
 
-      <section class="results-section" aria-labelledby="results-title">
-        <div class="results-heading">
-          <h2 id="results-title" tabindex="-1">Results</h2>
-          <p id="result-count" class="result-count" hidden></p>
-        </div>
-        <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
-        <div id="filter-notice" class="notice" hidden></div>
-        <div id="result-message" class="result-message"><p>Loading companies…</p></div>
-        <ul id="records" class="records" role="list" aria-labelledby="results-title" hidden></ul>
-        <div id="request-feedback" class="result-message request-feedback" hidden></div>
-        <nav id="pagination" class="pagination" aria-label="Result pages" hidden></nav>
-      </section>
+      <div class="filter-toolbar">
+        <button id="toggle-filters" class="button" type="button" aria-controls="filter-panel" aria-expanded="false" disabled>Filters</button>
+        <ul id="filter-chips" class="filter-chips" aria-label="Applied filters" hidden></ul>
+        <button id="reset-filters" class="quiet-button" type="button" hidden>Clear all filters</button>
+      </div>
+
+      <div class="results-workspace">
+        <aside id="filter-panel" class="filter-panel" aria-label="Search filters" hidden>
+          <p id="facet-help">Each count reflects the other filters.</p>
+          <fieldset><legend>State</legend><div id="state-options" class="facet-options"></div></fieldset>
+          <fieldset><legend>Status</legend><div id="status-options" class="facet-options"></div></fieldset>
+          <fieldset><legend>Company type</legend><div id="type-options" class="facet-options"></div></fieldset>
+          <form id="range-form" novalidate>
+            <fieldset>
+              <legend>Incorporation date</legend>
+              <div class="range-fields">
+                <label>From <input id="date-from" type="date" aria-describedby="range-error"></label>
+                <label>Through <input id="date-to" type="date" aria-describedby="range-error"></label>
+              </div>
+              <p id="date-hint" class="range-hint" hidden></p>
+            </fieldset>
+            <fieldset>
+              <legend>Paid-up capital (₹)</legend>
+              <div class="range-fields">
+                <label>Minimum <input id="capital-min" inputmode="numeric" autocomplete="off" aria-describedby="range-error"></label>
+                <label>Maximum <input id="capital-max" inputmode="numeric" autocomplete="off" aria-describedby="range-error"></label>
+              </div>
+              <p id="capital-hint" class="range-hint" hidden></p>
+            </fieldset>
+            <p id="range-error" class="range-error" role="alert" hidden></p>
+            <button type="submit" class="button">Apply ranges</button>
+          </form>
+        </aside>
+
+        <section class="results-section" aria-labelledby="results-title">
+          <div class="results-heading">
+            <h2 id="results-title" tabindex="-1">Results</h2>
+            <p id="result-count" class="result-count" hidden></p>
+            <div class="sort-control">
+              <label for="sort">Sort by</label>
+              <select id="sort" disabled>
+                <option value="relevance">Relevance</option>
+                <option value="name-asc">Company name A–Z</option>
+                <option value="name-desc">Company name Z–A</option>
+                <option value="date-desc">Newest incorporation</option>
+                <option value="date-asc">Oldest incorporation</option>
+                <option value="capital-desc">Highest paid-up capital</option>
+                <option value="capital-asc">Lowest paid-up capital</option>
+              </select>
+            </div>
+          </div>
+          <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+          <div id="filter-notice" class="notice" hidden></div>
+          <div id="result-message" class="result-message"><p>Loading companiesâ€¦</p></div>
+          <ul id="records" class="records" role="list" aria-labelledby="results-title" hidden></ul>
+          <div id="request-feedback" class="result-message request-feedback" hidden></div>
+          <nav id="pagination" class="pagination" aria-label="Result pages" hidden></nav>
+        </section>
+      </div>
     </main>
 
     <template id="record-template">
@@ -70,10 +106,12 @@
           <div><dt>State</dt><dd class="company-state"></dd></div>
           <div><dt>Status</dt><dd><span class="company-status"></span></dd></div>
           <div><dt>Incorporated</dt><dd><time></time></dd></div>
+          <div><dt>Company type</dt><dd class="company-type"></dd></div>
+          <div><dt>Paid-up capital</dt><dd class="company-capital"></dd></div>
         </dl>
         <details class="record-details" name="company-details">
           <summary>Details</summary>
-          <dl><div><dt>Paid-up capital</dt><dd></dd></div></dl>
+          <dl><div><dt>Former name</dt><dd class="company-former"></dd></div></dl>
         </details>
       </li>
     </template>

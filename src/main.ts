@@ -1,17 +1,15 @@
 import './styles.css';
-import type { CompanyFilters } from './filters.ts';
+import { categoryKeys, selections, type FilterKey } from './filters.ts';
+import { createFilterControls } from './filter-controls.ts';
 import { createRegistryView } from './registry-view.ts';
-import type { SearchRequest, SearchResponse } from './search-api.ts';
+import type { SearchRequest, SearchResponse, SearchSort } from './search-api.ts';
 import { classifyCompanyQuery } from './search.ts';
 
 const query = document.querySelector<HTMLInputElement>('#query')!;
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
-const resetFilters = document.querySelector<HTMLButtonElement>('#reset-filters')!;
-const selects = {
-  state: document.querySelector<HTMLSelectElement>('#state')!,
-  status: document.querySelector<HTMLSelectElement>('#status')!,
-};
+const sort = document.querySelector<HTMLSelectElement>('#sort')!;
+const controls = createFilterControls(() => searchChanged());
 const view = createRegistryView(clearFilters, goToPage, useSuggestion);
 const typingDelay = 150;
 const feedbackDelay = 180;
@@ -45,14 +43,16 @@ function searchChanged(delay = 0) {
   queryNote.textContent = tooLong ? 'Maximum ' + classified.maxLength + ' characters.'
     : current && !hasTerms ? 'Enter a company name or CIN.' : '';
   queryNote.hidden = !queryNote.textContent;
-  for (const select of Object.values(selects)) {
-    if (!current) select.value = '';
-    select.disabled = !ready || !valid;
+  if (!current) {
+    controls.clear();
+    sort.value = 'relevance';
   }
-  resetFilters.hidden = !valid || (!selects.state.value && !selects.status.value);
+  controls.setEnabled(ready && valid);
+  sort.disabled = !ready || !valid;
+  controls.updateFacets(undefined);
   if (!ready) return;
-  if (tooLong) view.render(classified, {});
-  else if (!valid) view.render({ kind: 'blank' }, {});
+  if (tooLong) view.render(classified);
+  else if (!valid) view.render({ kind: 'blank' });
   else {
     view.prepareSearch();
     const input = currentSearch(1);
@@ -63,7 +63,8 @@ function searchChanged(delay = 0) {
 function currentSearch(page: number): SearchRequest {
   return {
     query: query.value.trim(),
-    filters: { state: selects.state.value, status: selects.status.value },
+    filters: controls.filters(),
+    sort: sort.value as SearchSort,
     page,
   };
 }
@@ -75,7 +76,13 @@ async function runSearch(input: SearchRequest, navigating: boolean) {
   const controller = new AbortController();
   request = controller;
   const params = new URLSearchParams({ q: input.query, page: String(input.page) });
-  for (const [key, value] of Object.entries(input.filters)) if (value) params.set(key, value);
+  for (const key of categoryKeys) for (const value of selections(input.filters[key])) params.append(key, value);
+  if (input.sort && input.sort !== 'relevance') params.set('sort', input.sort);
+  const { incorporated, capital } = input.filters;
+  if (incorporated?.min !== undefined) params.set('incorporatedFrom', incorporated.min);
+  if (incorporated?.max !== undefined) params.set('incorporatedTo', incorporated.max);
+  if (capital?.min !== undefined) params.set('capitalMin', String(capital.min));
+  if (capital?.max !== undefined) params.set('capitalMax', String(capital.max));
 
   const loading = window.setTimeout(() => {
     if (request === controller) view.loading(navigating);
@@ -88,7 +95,8 @@ async function runSearch(input: SearchRequest, navigating: boolean) {
       void runSearch({ ...input, page: 1 }, navigating);
       return;
     }
-    view.render(response.result, input.filters, response.pagination);
+    controls.updateFacets(response.facets);
+    view.render(response.result, response.pagination);
     if (navigating && (document.activeElement === active || document.activeElement === document.body)) {
       view.focusResults();
     }
@@ -113,10 +121,10 @@ function useSuggestion(spelling: string) {
   searchChanged();
 }
 
-function clearFilters(keys: (keyof CompanyFilters)[]) {
-  for (const key of keys) selects[key].value = '';
+function clearFilters(keys: FilterKey[]) {
+  controls.clear(keys);
+  controls.focus();
   searchChanged();
-  selects[keys[0]]?.focus();
 }
 
 async function loadOptions() {
@@ -124,9 +132,7 @@ async function loadOptions() {
   try {
     const { options } = await fetchPage(new URLSearchParams());
     if (!options) throw new Error('Search options missing.');
-    for (const [select, values] of [[selects.state, options.states], [selects.status, options.statuses]] as const) {
-      select.append(...values.map((value) => new Option(value, value)));
-    }
+    controls.setOptions(options);
     ready = true;
     searchChanged();
   } catch {
@@ -147,7 +153,5 @@ clearQuery.addEventListener('click', () => {
   query.focus();
   searchChanged();
 });
-selects.state.addEventListener('change', () => searchChanged());
-selects.status.addEventListener('change', () => searchChanged());
-resetFilters.addEventListener('click', () => clearFilters(['state', 'status']));
+sort.addEventListener('change', () => searchChanged());
 void loadOptions();

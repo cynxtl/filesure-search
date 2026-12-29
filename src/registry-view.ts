@@ -1,7 +1,9 @@
+import { companyType, companyTypes } from './companies.ts';
 import type { Company } from './companies.ts';
-import type { CompanyFilters, FilterDiagnostics, FilteredSearchResult } from './filters.ts';
+import type { FilterKey, FilterDiagnostics, FilteredSearchResult } from './filters.ts';
 import type { NameMatch } from './search.ts';
 import type { SearchPagination } from './search-api.ts';
+import { filterLabels } from './filter-controls.ts';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
@@ -19,7 +21,7 @@ function countLabel(count: number, singular: string, plural = singular + 's'): s
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-function recoveryMessage(result: FilteredSearchResult, diagnostics: FilterDiagnostics, filters: CompanyFilters): string {
+function recoveryMessage(result: FilteredSearchResult, diagnostics: FilterDiagnostics): string {
   if (result.kind === 'cin-exact') return 'Your filters hide the exact CIN match.';
 
   const exact = diagnostics.hiddenByTier.exact ?? 0;
@@ -29,18 +31,11 @@ function recoveryMessage(result: FilteredSearchResult, diagnostics: FilterDiagno
       countLabel(other, exact ? 'other match' : diagnostics.kind === 'stronger-hidden' ? 'stronger match' : 'match');
   const exactLabel = countLabel(exact, 'exact match', 'exact matches');
   const hidden = exact ? (other ? `${exactLabel} and ${otherLabel}` : exactLabel) : otherLabel;
-  const [only] = diagnostics.recoveries;
-  if (diagnostics.recoveries.length === 1 && only.clear.length === 1) {
-    const key = only.clear[0];
-    const value = filters[key];
-    const state = key === 'status' && filters.state ? ` in ${filters.state}` : '';
-    return `The ${value} ${key} filter hides ${hidden}${state}.`;
-  }
   return `Your filters hide ${hidden}.`;
 }
 
 export function createRegistryView(
-  onClearFilters: (keys: (keyof CompanyFilters)[]) => void,
+  onClearFilters: (keys: FilterKey[]) => void,
   onPage: (page: number) => void,
   onSuggestion: (spelling: string) => void,
 ) {
@@ -106,7 +101,9 @@ export function createRegistryView(
     const time = fragment.querySelector('time')!;
     time.dateTime = company.incorporated;
     time.textContent = dateFormat.format(new Date(company.incorporated));
-    fragment.querySelector('.record-details dd')!.textContent = capitalFormat.format(company.paidUpCapitalInr);
+    fragment.querySelector('.company-type')!.textContent = companyTypes[companyType(company.cin)];
+    fragment.querySelector('.company-capital')!.textContent = capitalFormat.format(company.paidUpCapitalInr);
+    fragment.querySelector('.company-former')!.textContent = company.formerName ?? 'No former name recorded';
     fragment.querySelector('summary')!.setAttribute('aria-label', `Details for ${company.name}, ${company.cin}`);
 
     if (match?.field === 'former' || match?.tier === 'fuzzy') {
@@ -168,7 +165,7 @@ export function createRegistryView(
     pages.hidden = false;
   }
 
-  function render(result: FilteredSearchResult, filters: CompanyFilters, pagination?: SearchPagination) {
+  function render(result: FilteredSearchResult, pagination?: SearchPagination) {
     reset();
 
     if (result.kind === 'blank') {
@@ -185,7 +182,7 @@ export function createRegistryView(
     const { diagnostics } = result;
     let feedback = '';
     if (diagnostics.recoveries.length) {
-      feedback = recoveryMessage(result, diagnostics, filters);
+      feedback = recoveryMessage(result, diagnostics);
       const label = document.createElement('p');
       label.textContent = feedback;
       const actions = document.createElement('div');
@@ -194,7 +191,9 @@ export function createRegistryView(
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'button';
-        const clear = recovery.clear.length === 2 ? 'Clear both filters' : `Clear ${recovery.clear[0]} filter`;
+        const labels = recovery.clear.map((key) => filterLabels[key].toLowerCase());
+        const clear = labels.length === 1 ? 'Clear ' + labels[0] + ' filter' :
+          'Clear ' + labels.slice(0, -1).join(', ') + ' and ' + labels.at(-1);
         button.textContent = diagnostics.recoveries.length === 1 ? clear : `${clear} (${recovery.count})`;
         button.addEventListener('click', () => onClearFilters(recovery.clear));
         actions.append(button);

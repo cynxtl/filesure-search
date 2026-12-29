@@ -29,3 +29,11 @@ export const CIN_SHAPE = 'LDDDDDLLDDDDLLLDDDDDD';
 export function cinShape(value: string): string {
   return value.replace(/[A-Z]/g, 'L').replace(/[0-9]/g, 'D');
 }
+
+export const companyTypes = { PTC: 'Private limited', PLC: 'Public limited', other: 'Other company type' } as const;
+export type CompanyType = keyof typeof companyTypes;
+
+export function companyType(cin: string): CompanyType {
+  const code = cin.slice(12, 15);
+  return code === 'PTC' || code === 'PLC' ? code : 'other';
+}
