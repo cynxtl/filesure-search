@@ -17,18 +17,19 @@ interface Row {
   match?: NameMatch;
 }
 
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
+function countLabel(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-function recoveryMessage(result: FilteredSearchResult, diagnostics: FilterDiagnostics): string {
-  if (result.kind === 'cin-exact') return 'Your filters hide the exact CIN match.';
+export function recoveryMessage(kind: FilteredSearchResult['kind'], diagnostics: FilterDiagnostics): string {
+  if (kind === 'cin-exact') return 'Your filters hide the exact CIN match.';
 
   const exact = diagnostics.hiddenByTier.exact ?? 0;
   const other = diagnostics.hiddenCount - exact;
-  const otherLabel = result.kind === 'cin-suggestions' ? countLabel(other, 'possible CIN match') :
-    result.kind === 'browse' ? countLabel(other, 'company', 'companies') :
-      countLabel(other, exact ? 'other match' : diagnostics.kind === 'stronger-hidden' ? 'stronger match' : 'match');
+  const qualifier = kind === 'cin-suggestions' ? 'possible CIN ' :
+    exact ? 'other ' : diagnostics.kind === 'stronger-hidden' ? 'stronger ' : '';
+  const otherLabel = kind === 'browse' ? countLabel(other, 'company', 'companies') :
+    countLabel(other, qualifier + 'match', qualifier + 'matches');
   const exactLabel = countLabel(exact, 'exact match', 'exact matches');
   const hidden = exact ? (other ? `${exactLabel} and ${otherLabel}` : exactLabel) : otherLabel;
   return `Your filters hide ${hidden}.`;
@@ -103,14 +104,18 @@ export function createRegistryView(
     time.textContent = dateFormat.format(new Date(company.incorporated));
     fragment.querySelector('.company-type')!.textContent = companyTypes[companyType(company.cin)];
     fragment.querySelector('.company-capital')!.textContent = capitalFormat.format(company.paidUpCapitalInr);
-    fragment.querySelector('.company-former')!.textContent = company.formerName ?? 'No former name recorded';
-    fragment.querySelector('summary')!.setAttribute('aria-label', `Details for ${company.name}, ${company.cin}`);
-
-    if (match?.field === 'former' || match?.tier === 'fuzzy') {
+    if (company.formerName) {
+      const former = fragment.querySelector<HTMLParagraphElement>('.company-former')!;
+      const matchedFormer = match?.field === 'former';
+      const label = matchedFormer ? 'Former name match' : 'Former name';
+      const spelling = matchedFormer && match?.tier === 'fuzzy' ? ' (close spelling)' : '';
+      former.textContent = label + ': ' + company.formerName + spelling;
+      former.classList.toggle('matched-former', matchedFormer);
+      former.hidden = false;
+    }
+    if (match?.field === 'current' && match.tier === 'fuzzy') {
       const note = fragment.querySelector<HTMLParagraphElement>('.match-note')!;
-      note.textContent = match.field === 'former'
-        ? `Former name match: ${match.matchedName}${match.tier === 'fuzzy' ? ' (close spelling)' : ''}`
-        : 'Close name match';
+      note.textContent = 'Close name match';
       note.hidden = false;
     }
     return fragment;
@@ -169,12 +174,12 @@ export function createRegistryView(
     reset();
 
     if (result.kind === 'blank') {
-      showMessage('Search for a company', 'Enter a registered name, former name, or CIN above.');
+      showMessage('Search for a company');
       announce('Ready to search.');
       return;
     }
     if (result.kind === 'too-long') {
-      showMessage('Shorten your search', `Enter up to ${result.maxLength} characters.`);
+      showMessage('Search is too long', `Enter up to ${result.maxLength} characters.`);
       announce(`Shorten your search to ${result.maxLength} characters.`);
       return;
     }
@@ -182,7 +187,7 @@ export function createRegistryView(
     const { diagnostics } = result;
     let feedback = '';
     if (diagnostics.recoveries.length) {
-      feedback = recoveryMessage(result, diagnostics);
+      feedback = recoveryMessage(result.kind, diagnostics);
       const label = document.createElement('p');
       label.textContent = feedback;
       const actions = document.createElement('div');
@@ -215,7 +220,7 @@ export function createRegistryView(
             suggestion.textContent = 'Search for “' + spelling + '”';
             suggestion.addEventListener('click', () => onSuggestion(spelling));
             message.append(suggestion);
-            feedback += ' Suggested search: ' + spelling + '.';
+            feedback += ' Try searching for ' + spelling + '.';
           } else {
             showMessage(feedback, 'Try a shorter name, a former name, or a full CIN.');
           }
@@ -230,9 +235,9 @@ export function createRegistryView(
         feedback = ['No exact CIN match.', feedback].filter(Boolean).join(' ');
         if (diagnostics.totalCount) {
           title.textContent = 'Possible CIN matches';
-          showMessage('No exact CIN match', result.suggestions.length
-            ? 'Compare the full CINs below with the number you entered.'
-            : 'Clear a filter above to see possible CIN matches.');
+          if (result.suggestions.length) {
+            showMessage('No exact CIN match', 'Compare these CINs with the number you entered.');
+          }
         } else {
           showMessage('No exact CIN match', 'Check the number or search by company name.');
         }
@@ -241,7 +246,8 @@ export function createRegistryView(
 
     if (pagination) renderPage(result, pagination);
     const resultFeedback = result.kind === 'cin-exact' && result.company ? 'Exact CIN match.' : '';
-    announce([count.textContent + '.', resultFeedback, feedback].filter(Boolean).join(' '));
+    const countFeedback = pagination && (pagination.total || !feedback) ? count.textContent + '.' : '';
+    announce([countFeedback, resultFeedback, feedback].filter(Boolean).join(' '));
   }
 
   return {
@@ -258,7 +264,7 @@ export function createRegistryView(
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
       records.removeAttribute('aria-busy');
-      showMessage('Search is temporarily unavailable', 'Your search can be retried.', feedback);
+      showMessage('Search is temporarily unavailable', undefined, feedback);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'button';

@@ -22,7 +22,7 @@ async (page) => {
   await page.getByText('Search for a company', { exact: true }).waitFor();
   assert(await desktop.filterButton.isDisabled(), 'Blank filters are enabled');
   await desktop.query.fill('x'.repeat(161));
-  await page.getByText('Shorten your search').waitFor();
+  await page.getByText('Search is too long').waitFor();
   assert(await desktop.query.getAttribute('aria-invalid') === 'true' && await desktop.filterButton.isDisabled(), 'Long search is not invalid');
   await desktop.query.fill('...');
   assert(await desktop.filterButton.isDisabled(), 'Punctuation enables filters');
@@ -35,16 +35,16 @@ async (page) => {
   assert(new Set(await desktop.cins()).size === await desktop.records.count(), 'Rows do not have distinct CINs');
   const first = duplicates.nth(0);
   const cin = await first.locator('.company-cin').innerText();
-  await first.locator('summary').focus();
-  await page.keyboard.press('Enter');
-  await first.getByText('No former name recorded').waitFor();
+  assert(!await desktop.records.locator('details, summary').count(), 'Cards still have a disclosure');
   await first.getByText('Paid-up capital').waitFor();
   await first.getByText('Private limited', { exact: true }).waitFor();
-  assert(await first.evaluate((element) => getComputedStyle(element).borderTopColor) === 'rgb(0, 100, 82)', 'Expanded card lacks its highlight');
+  assert(!await first.locator('.company-former').isVisible(), 'Card without a former name reserves space for it');
+  const normalBorder = await first.evaluate((element) => getComputedStyle(element).borderTopColor);
+  await first.hover();
+  assert(await first.evaluate((element) => getComputedStyle(element).borderTopColor) !== normalBorder, 'Desktop card hover is missing');
+  await desktop.records.getByText('Former name: Rangoliya Steels Pvt Ltd', { exact: true }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: 'output/playwright/v2-facets-desktop.png' });
-  await duplicates.nth(1).locator('summary').press('Space');
-  assert(!await first.locator('details').evaluate((element) => element.open), 'Prior card did not collapse');
+  await page.screenshot({ path: 'output/playwright/v2-review-desktop.png' });
 
   await desktop.filterButton.click();
   await desktop.state.check();
@@ -72,6 +72,15 @@ async (page) => {
   page.off('request', trackTyping);
   assert(typed.join(',') === 'Manthan Argo', 'Typing issued requests for intermediate edits');
   await page.getByText('Close name match', { exact: true }).first().waitFor();
+
+  await desktop.filterButton.click();
+  await page.getByLabel('Maximum').fill('0');
+  await page.getByRole('button', { name: 'Apply ranges' }).click();
+  await page.locator('#filter-notice').getByText('Your filters hide 3 matches.', { exact: true }).waitFor();
+  await page.getByRole('status').filter({ hasText: /Your filters hide 3 matches\./ }).waitFor();
+  await page.getByRole('button', { name: /Remove Paid-up capital/ }).click();
+  await desktop.count('3 companies');
+  await desktop.filterButton.click();
 
   await desktop.query.fill('xmantha');
   await page.getByRole('button', { name: 'Search for “manthan”' }).click();
@@ -103,7 +112,7 @@ async (page) => {
   await page.getByLabel('Minimum').fill('20000000');
   await page.getByLabel('Maximum').fill('10000000');
   await page.getByRole('button', { name: 'Apply ranges' }).click();
-  await page.getByRole('alert').filter({ hasText: 'Maximum capital' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'Maximum paid-up capital' }).waitFor();
   await page.getByLabel('Maximum').fill('');
   await page.getByRole('button', { name: 'Apply ranges' }).click();
   await page.getByRole('button', { name: /Remove Paid-up capital/ }).waitFor();
@@ -112,8 +121,13 @@ async (page) => {
   await page.getByLabel('Sort by').selectOption('relevance');
   await desktop.filterButton.click();
 
+  await desktop.query.fill('Everline Foods Pvt Ltd');
+  await page.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor();
   await desktop.query.fill('Everline Fods');
-  await page.getByText(/Former name match:.*close spelling/).first().waitFor();
+  const formerMatch = desktop.records.filter({ has: page.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }) });
+  await formerMatch.first().waitFor();
+  assert(await formerMatch.first().getByText(/Everline Foods Pvt Ltd/).count() === 1, 'Former name is repeated');
+  assert(await formerMatch.first().locator('.company-cin + .company-former').isVisible(), 'Former name is not directly below the CIN');
   await desktop.query.fill(cin);
   await page.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
   await desktop.filterButton.click();
@@ -140,15 +154,12 @@ async (page) => {
     assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
     await mobile.query.fill('Kaveriya Trading Private Limited');
     await mobile.count('6 companies');
-    await mobile.records.nth(0).locator('summary').tap();
-    await mobile.records.nth(0).locator('details[open]').waitFor();
+    assert(!await mobile.records.locator('details, summary').count(), 'Mobile cards still have a disclosure');
     await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
     assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), '320px cards overflow the viewport');
     await mobilePage.evaluate(() => window.scrollTo(0, 0));
-    await mobilePage.screenshot({ path: 'output/playwright/v2-facets-mobile.png' });
     await mobile.filterButton.tap();
     assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), 'Open filters overflow 320px');
-    await mobilePage.screenshot({ path: 'output/playwright/v2-facets-mobile.png' });
     await mobile.state.check();
     await mobile.status.check();
     await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).tap();
@@ -165,7 +176,10 @@ async (page) => {
     await mobile.query.fill('Manthan Argo');
     await mobile.count('3 companies');
     await mobile.query.fill('Everline Fods');
-    await mobilePage.getByText(/Former name match:.*close spelling/).first().waitFor();
+    await mobilePage.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }).waitFor();
+    assert(await mobile.records.locator('.company-cin + .company-former').first().isVisible(), 'Former name is not directly below the mobile CIN');
+    await mobilePage.evaluate(() => window.scrollTo(0, 0));
+    await mobilePage.screenshot({ path: 'output/playwright/v2-review-mobile.png' });
     await mobile.query.fill(cin);
     await mobilePage.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
     await mobile.query.fill(cin.slice(0, -1));

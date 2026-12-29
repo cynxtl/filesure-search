@@ -254,40 +254,32 @@ button:disabled { opacity: .65; cursor: default; }
   grid-template-columns: minmax(0, 1fr) minmax(330px, 48%);
   gap: 0 18px;
   align-items: start;
-  padding: 13px 17px 5px;
+  padding: 12px 17px;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 9px;
 }
 
-.record:has(details[open]) {
-  background: var(--accent-surface);
-  border-color: var(--accent);
-  box-shadow: inset 3px 0 var(--accent);
+@media (hover: hover) {
+  .record:hover { border-color: var(--control-line); }
 }
 
 .record-identity { min-width: 0; }
 .company-name { font-size: 16px; font-weight: 700; letter-spacing: -.013em; overflow-wrap: anywhere; }
 .company-cin { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .record-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); gap: 6px 12px; }
-.record-facts dt, .record-details dt { font-size: 12px; color: var(--muted); }
+.record-facts dt { font-size: 12px; color: var(--muted); }
 .record dd { font-size: 14px; overflow-wrap: anywhere; }
 .record time, .company-capital { font-variant-numeric: tabular-nums; }
 .company-status { color: var(--muted); font-weight: 600; }
 .company-status[data-status="Active"] { color: var(--accent); }
-.match-note { color: var(--accent); font-size: 13px; margin-block-start: 4px; overflow-wrap: anywhere; }
-
-.record-details { grid-column: 1 / -1; font-size: 13px; }
-.record-details summary {
-  width: fit-content;
-  min-height: 33px;
-  display: list-item;
-  padding: 6px 7px 6px 0;
-  color: var(--accent);
-  cursor: pointer;
+.company-former, .match-note {
+  margin-block-start: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
-.record-details dl { padding: 6px 0 9px; border-block-start: 1px solid var(--line); }
-.record-details dd { font-variant-numeric: tabular-nums; font-weight: 600; }
+.matched-former, .match-note { color: var(--accent); }
 
 .pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; margin-block-start: 15px; }
 .page-button { min-width: 44px; padding-inline: 7px; font-variant-numeric: tabular-nums; }
@@ -325,10 +317,8 @@ button:disabled { opacity: .65; cursor: default; }
   main { padding-block: 27px 44px; }
   .intro { font-size: 15px; margin-block-end: 18px; }
   .search-form { padding: 15px; }
-  .record { grid-template-columns: minmax(0, 1fr); padding: 12px 13px 2px; row-gap: 6px; }
+  .record { grid-template-columns: minmax(0, 1fr); padding: 11px 13px; row-gap: 6px; }
   .record-facts { padding-block-start: 6px; border-block-start: 1px solid var(--line); }
-  .record-details { margin-block-start: -4px; }
-  .record-details summary { min-height: 44px; padding-block: 11px; }
   .result-message { padding: 16px; }
 }
 
@@ -340,5 +330,5 @@ button:disabled { opacity: .65; cursor: default; }
 
 @media (forced-colors: active) {
   .search-field:focus-within { outline: 2px solid Highlight; outline-offset: 2px; }
-  .record:has(details[open]), .page-button[aria-current='page'] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .page-button[aria-current='page'] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

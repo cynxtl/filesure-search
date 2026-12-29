@@ -135,11 +135,11 @@ export function createFilterControls(onChange: () => void) {
     }
     const validCapital = (value: string) => !value || (/^\d+$/u.test(value) && Number.isSafeInteger(Number(value)));
     if (!validCapital(low) || !validCapital(high)) {
-      showError([2, 3], 'Enter a nonnegative whole amount in rupees.');
+      showError([2, 3], 'Enter a whole amount in rupees, zero or more.');
       return;
     }
     if (low && high && Number(low) > Number(high)) {
-      showError([2, 3], 'Maximum capital must be at least the minimum.');
+      showError([2, 3], 'Maximum paid-up capital must be at least the minimum.');
       return;
     }
     filters = { ...filters,

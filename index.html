@@ -25,12 +25,11 @@
           <label for="query">Company name or CIN</label>
           <div class="search-field">
             <span class="search-icon" aria-hidden="true"></span>
-            <input id="query" type="search" placeholder="e.g. Manthan Agro"
+            <input id="query" type="search" placeholder="For example, Manthan Agro"
               aria-describedby="query-note" autocomplete="off" autocapitalize="off" spellcheck="false">
             <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
           </div>
           <p id="query-note" class="query-note" hidden></p>
-
         </form>
       </section>
 
@@ -42,7 +41,7 @@
 
       <div class="results-workspace">
         <aside id="filter-panel" class="filter-panel" aria-label="Search filters" hidden>
-          <p id="facet-help">Each count reflects the other filters.</p>
+          <p id="facet-help">Counts show matches after applying the other filters.</p>
           <fieldset><legend>State</legend><div id="state-options" class="facet-options"></div></fieldset>
           <fieldset><legend>Status</legend><div id="status-options" class="facet-options"></div></fieldset>
           <fieldset><legend>Company type</legend><div id="type-options" class="facet-options"></div></fieldset>
@@ -50,8 +49,8 @@
             <fieldset>
               <legend>Incorporation date</legend>
               <div class="range-fields">
-                <label>From <input id="date-from" type="date" aria-describedby="range-error"></label>
-                <label>Through <input id="date-to" type="date" aria-describedby="range-error"></label>
+                <label>Start date <input id="date-from" type="date" aria-describedby="range-error"></label>
+                <label>End date <input id="date-to" type="date" aria-describedby="range-error"></label>
               </div>
               <p id="date-hint" class="range-hint" hidden></p>
             </fieldset>
@@ -78,8 +77,8 @@
                 <option value="relevance">Relevance</option>
                 <option value="name-asc">Company name A–Z</option>
                 <option value="name-desc">Company name Z–A</option>
-                <option value="date-desc">Newest incorporation</option>
-                <option value="date-asc">Oldest incorporation</option>
+                <option value="date-desc">Incorporation date, newest first</option>
+                <option value="date-asc">Incorporation date, oldest first</option>
                 <option value="capital-desc">Highest paid-up capital</option>
                 <option value="capital-asc">Lowest paid-up capital</option>
               </select>
@@ -100,6 +99,7 @@
         <div class="record-identity">
           <h3 class="company-name" tabindex="-1"></h3>
           <p class="company-cin"></p>
+          <p class="company-former" hidden></p>
           <p class="match-note" hidden></p>
         </div>
         <dl class="record-facts">
@@ -109,10 +109,6 @@
           <div><dt>Company type</dt><dd class="company-type"></dd></div>
           <div><dt>Paid-up capital</dt><dd class="company-capital"></dd></div>
         </dl>
-        <details class="record-details" name="company-details">
-          <summary>Details</summary>
-          <dl><div><dt>Former name</dt><dd class="company-former"></dd></div></dl>
-        </details>
       </li>
     </template>
     <script type="module" src="/src/main.ts"></script>
