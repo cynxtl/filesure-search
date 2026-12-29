@@ -1,4 +1,4 @@
-import { CIN_SHAPE, cinShape } from './companies.ts';
+import { CIN_SHAPE, cinShape, compareCompanies, compareText } from './companies.ts';
 import type { Company } from './companies.ts';
 import { isOneEditApart } from './edit-distance.ts';
 
@@ -6,11 +6,11 @@ const MAX_QUERY_LENGTH = 160;
 const MIN_ANCHOR_LENGTH = 5;
 const MIN_SHORT_TYPO_LENGTH = 4;
 const MIN_FALLBACK_WORD_LENGTH = 6;
-const tierOrder = { exact: 0, partial: 1, fuzzy: 2 } as const;
+export const nameMatchTierOrder = { exact: 0, partial: 1, fuzzy: 2 } as const;
 
 export interface NameMatch {
   company: Company;
-  tier: keyof typeof tierOrder;
+  tier: keyof typeof nameMatchTierOrder;
   field: 'current' | 'former';
   matchedName: string;
 }
@@ -71,18 +71,8 @@ function prepareName(original: string, field: NameMatch['field']): PreparedName 
   return { original, field, ...normalizeName(original) };
 }
 
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function compareCompanies(left: Company, right: Company): number {
-  return compareText(left.name, right.name) ||
-    compareText(left.state, right.state) ||
-    compareText(left.cin, right.cin);
-}
-
 function compareEvidence(left: Evidence, right: Evidence): number {
-  const tier = tierOrder[left.tier] - tierOrder[right.tier];
+  const tier = nameMatchTierOrder[left.tier] - nameMatchTierOrder[right.tier];
   const field = Number(left.field === 'former') - Number(right.field === 'former');
   if (tier) return tier;
   if (left.tier === 'exact') return field || Number(right.literal) - Number(left.literal);

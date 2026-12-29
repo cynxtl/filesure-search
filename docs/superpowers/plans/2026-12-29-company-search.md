@@ -42,9 +42,9 @@
 
 **Files** `src/filters.ts` and `src/filters.test.ts`.
 
-- [ ] Apply state and status together to the ranked candidates. Reuse the candidates on filter changes. Track whether filters removed stronger matches and calculate recovery counts by relaxing the relevant constraint while keeping the other filter applied.
-- [ ] Return enough information for the interface to distinguish no candidates, candidates excluded by filters, and weaker visible results with stronger matches excluded.
-- [ ] Treat an empty or whitespace-only query with no filters as the initial prompt, without listing all 600 companies. With one or both filters selected, browse companies matching those filters, using the same name, state, and CIN order and no relevance labels.
+- [x] Apply state and status together to the ranked candidates. Reuse the candidates on filter changes. Count how many candidates each recovery action reveals, with a breakdown by match tier for name results.
+- [x] Distinguish no candidates, all candidates hidden, and stronger tiers hidden while weaker results remain. A hidden exact CIN stays in the exact result branch and retains its filter recovery actions.
+- [x] Treat an empty or whitespace-only query with no filters as the initial prompt, without listing all 600 companies. With one or both filters selected, browse companies matching those filters, using the same name, state, and CIN order and no relevance labels.
 
 **Acceptance** For `Kaveriya Trading Private Limited` with Maharashtra and Active selected, clearing only Active reveals two exact matches. A test with a surviving weaker result still reports the hidden stronger matches. An exact CIN hidden by a filter yields a filter recovery action, and a query with no candidates yields no filter recovery claim. If both filters must be cleared, the recovery action says so.
 

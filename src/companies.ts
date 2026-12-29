@@ -14,6 +14,16 @@ export interface CompanyCatalog {
   statuses: string[];
 }
 
+export function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+export function compareCompanies(left: Company, right: Company): number {
+  return compareText(left.name, right.name) ||
+    compareText(left.state, right.state) ||
+    compareText(left.cin, right.cin);
+}
+
 export const CIN_SHAPE = 'LDDDDDLLDDDDLLLDDDDDD';
 
 export function cinShape(value: string): string {
