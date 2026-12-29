@@ -1,8 +1,8 @@
 # FileSure Company Search
 
-Search 600 fictional companies by registered name, former name, or CIN. The current public demo runs v1 from `main`.
+Search 600 fictional companies by registered name, former name, or CIN. V1 and v2 are available as separate public demos.
 
-[Open the v1 demo](https://filesure-search-ten.vercel.app/)
+[Open the v2 demo](https://filesure-search-v2.vercel.app/) · [Open the v1 baseline](https://filesure-search-ten.vercel.app/)
 
 ## Run v2 locally
 
@@ -42,12 +42,12 @@ npm run build
 node --env-file=.env.local scripts/verify-search-api.ts --runtime
 ```
 
-The [indexed retrieval report](docs/v2-milestone-3-indexed-search.md) records 100% ordered parity on the tested original and synthetic workloads and documents the costs of common terms. The [relevance report](docs/v2-milestone-1-relevance.md) records the spelling precision and recall baseline. The runtime check verifies the actual pooled credential, including write denial, and checks pagination, filters, former names, and CIN behavior. The [registry UI verification](docs/v2-milestone-5-ui.md) includes Playwright reproduction steps and development dependency findings. Spoken screen-reader announcements still need a manual check.
+See the [measured v1/v2 results](docs/v2-search-results.md), including precision and recall, initial transfer, latency, storage, and import times. The [architecture and rollback notes](docs/v2-architecture.md) explain where v2 spends time and how the deployments are isolated. The runtime check verifies catalog write denial on the actual pooled connection. Spoken screen-reader announcements still need a manual check.
 
 ## Vercel configuration
 
-The [Vercel configuration](vercel.json) uses Node.js 22.x from `package.json`, a Singapore function region, and Vite's `dist/` output. The frontend build uses neither the source CSV nor generated catalog JSON.
+V2 runs in a separate Vercel project from [v1](https://filesure-search-ten.vercel.app/). The [Vercel configuration](vercel.json) uses Node.js 22.x from the package engines, a Singapore function region, and Vite's static output in `dist/`. The frontend build excludes the CSV and generated catalog JSON.
 
-For a v2 preview, configure `DATABASE_URL` as a sensitive, server-only variable scoped to the v2 preview branch and point it to the isolated Neon development pool. Set `NEON_DEVELOPMENT_ENDPOINT` to the matching compute ID. Keep the direct migration credential local. The v1 production demo uses its existing configuration.
+Configure the server-only pooled `DATABASE_URL` as a sensitive value on the v2 project, and pin `NEON_DEVELOPMENT_ENDPOINT` to the matching Singapore compute. Keep the direct migration credential local. The stable v2 domain is public, and the deployed site returns 404 for the source CSV and catalog JSON.
 
 To run a local production preview, use `npm run build` followed by `npm exec -- vite preview`.

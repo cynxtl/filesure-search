@@ -42,10 +42,19 @@ async function compare(session: SqlSession, companies: Company[], queries: strin
   const filter = createCompanyFilter(companies);
   let accepted = 0;
   let filterChecks = 0;
+  const selectiveCandidates: number[] = [];
   const distinct = [...new Set(queries)];
   for (const query of distinct) {
     const expected = exhaustive(query);
-    const actual = await searchIndexed(session, query);
+    let candidates = 0;
+    const actual = await searchIndexed({ async query(sql, params) {
+      const result = await session.query(sql, params);
+      if (sql === indexedSearchSql.companies) candidates += result.rows.length;
+      return result;
+    } }, query);
+    if (expected.kind === 'name' && expected.matches.length > 0 && expected.matches.length <= 20) {
+      selectiveCandidates.push(candidates);
+    }
     // Deep comparison covers company values, CIN order, match tier and field, and suggestion payload.
     deepStrictEqual(actual, expected, 'Search parity for ' + JSON.stringify(query));
     if (expected.kind === 'name') accepted += expected.matches.length;
@@ -57,7 +66,13 @@ async function compare(session: SqlSession, companies: Company[], queries: strin
       }
     }
   }
-  console.log({ records: companies.length, queries: distinct.length, accepted, filterChecks });
+  const sortedCandidates = selectiveCandidates.sort((a, b) => a - b);
+  const selective = sortedCandidates.length ? {
+    queries: sortedCandidates.length,
+    candidatesP95: sortedCandidates[Math.ceil(.95 * sortedCandidates.length) - 1],
+    candidatesMax: sortedCandidates.at(-1),
+  } : null;
+  console.log({ records: companies.length, queries: distinct.length, accepted, filterChecks, selective });
 }
 
 type Plan = {

@@ -10,7 +10,7 @@
     "prepare:data": "node scripts/prepare-data.ts",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"**/output/playwright/**\"",
     "build": "vite build",
     "db:migrate": "node --env-file=.env.local scripts/migrate-db.ts",
     "db:import": "node --env-file=.env.local scripts/import-companies.ts",
