@@ -35,6 +35,23 @@ async function verifyAccess(session: SqlSession) {
   console.log('Verified catalog write denial (42501) as the runtime role.');
 }
 
+async function verifyCancellation(url: string | undefined, endpoint: string) {
+  const connecting = new AbortController();
+  const first = withRuntimeSession(url, endpoint, connecting.signal, async () => {
+    throw new Error('A canceled connection ran its search.');
+  });
+  connecting.abort();
+  equal(await first.then(() => false, (error: unknown) => error === connecting.signal.reason), true);
+
+  const running = new AbortController();
+  await withRuntimeSession(url, endpoint, running.signal, async (session) => {
+    const query = session.query('SELECT pg_sleep(0.2)');
+    running.abort();
+    equal(await query.then(() => false, () => true), true);
+  });
+  console.log('Verified cancellation during connection setup and during a query.');
+}
+
 const source = await readFile(new URL('../companies.csv', import.meta.url));
 const original = parseCompanies(source.toString('utf8'));
 
@@ -83,6 +100,7 @@ try {
     ok(endpoint, 'An independently confirmed development endpoint is required.');
     validateRuntimeUrl(url, endpoint);
     await withRuntimeSession(url, endpoint, AbortSignal.timeout(10_000), verifyAccess);
+    await verifyCancellation(url, endpoint);
     await verifyEndpoint(createRuntimeSearchHandler(() => url, () => endpoint));
   } else if (mode === '--local' && directory) {
     const { PGlite } = await import(pathToFileURL(resolve(directory, 'dist/index.js')).href);

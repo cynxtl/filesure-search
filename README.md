@@ -27,7 +27,7 @@ The import validates and atomically replaces the complete catalog snapshot. Appl
 
 ## Search and API
 
-- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies state and status filters, and returns 20 results plus totals and recovery counts. The client downloads only the requested page.
+- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies state and status filters, and returns 20 results plus totals and recovery counts. The client downloads only the requested page. The register shows numbered navigation and expandable company cards.
 - Exact registered names rank above exact former names, which rank above fuzzy registered names. Token and prefix matching handle incomplete queries. Indexed deletion keys find potential typos, including adjacent swaps. Global spelling ambiguity and context still control whether a typo can be accepted.
 - Exact CINs use indexed equality. A missing exact CIN can produce separate one-edit suggestions. An exact CIN hidden by filters remains an exact-match result with recovery information.
 - `GET /api/search` accepts `q`, `state`, `status`, and a positive integer `page`. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
@@ -42,7 +42,7 @@ npm run build
 node --env-file=.env.local scripts/verify-search-api.ts --runtime
 ```
 
-The [indexed retrieval report](docs/v2-milestone-3-indexed-search.md) records 100% ordered parity on the tested original and synthetic workloads and documents the costs of common terms. The [relevance report](docs/v2-milestone-1-relevance.md) records the spelling precision and recall baseline. The runtime check verifies the actual pooled credential, including write denial, and checks pagination, filters, former names, and CIN behavior. Spoken screen-reader announcements still need a manual check.
+The [indexed retrieval report](docs/v2-milestone-3-indexed-search.md) records 100% ordered parity on the tested original and synthetic workloads and documents the costs of common terms. The [relevance report](docs/v2-milestone-1-relevance.md) records the spelling precision and recall baseline. The runtime check verifies the actual pooled credential, including write denial, and checks pagination, filters, former names, and CIN behavior. The [registry UI verification](docs/v2-milestone-5-ui.md) includes Playwright reproduction steps and development dependency findings. Spoken screen-reader announcements still need a manual check.
 
 ## Vercel configuration
 

@@ -23,14 +23,16 @@ export async function withRuntimeSession<T>(
   signal.throwIfAborted();
   const connectionString = validateRuntimeUrl(url, expectedEndpoint);
   const client = new Client({ connectionString, connectionTimeoutMillis: 5_000 });
+  // A cancellation can close the socket before Neon flushes its queued writes.
+  client.neonConfig.coalesceWrites = false;
   client.on('error', () => {});
 
   let closing: Promise<void> | undefined;
   const close = () => { closing ??= client.end().catch(() => {}); };
-  signal.addEventListener('abort', close, { once: true });
   try {
     await client.connect();
     signal.throwIfAborted();
+    signal.addEventListener('abort', close, { once: true });
     const session: SqlSession = {
       query(sql, params) {
         signal.throwIfAborted();

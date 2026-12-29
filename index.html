@@ -47,24 +47,15 @@
 
       <section class="results-section" aria-labelledby="results-title">
         <div class="results-heading">
-          <h2 id="results-title">Results</h2>
+          <h2 id="results-title" tabindex="-1">Results</h2>
           <p id="result-count" class="result-count" hidden></p>
         </div>
         <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
         <div id="filter-notice" class="notice" hidden></div>
         <div id="result-message" class="result-message"><p>Loading companies…</p></div>
-        <div id="register" class="register" hidden>
-          <div class="register-head" aria-hidden="true">
-            <span>Company</span>
-            <div class="record-facts">
-              <span>State</span><span>Status</span><span>Incorporated</span>
-            </div>
-          </div>
-          <ul id="records" class="records" role="list" aria-labelledby="results-title"></ul>
-          <div id="more-controls" class="more-controls" hidden>
-            <button id="load-more" class="button" type="button">Load more</button>
-          </div>
-        </div>
+        <ul id="records" class="records" role="list" aria-labelledby="results-title" hidden></ul>
+        <div id="request-feedback" class="result-message request-feedback" hidden></div>
+        <nav id="pagination" class="pagination" aria-label="Result pages" hidden></nav>
       </section>
     </main>
 
@@ -74,16 +65,16 @@
           <h3 class="company-name" tabindex="-1"></h3>
           <p class="company-cin"></p>
           <p class="match-note" hidden></p>
-          <details class="record-details">
-            <summary>Details</summary>
-            <dl><div><dt>Paid-up capital</dt><dd></dd></div></dl>
-          </details>
         </div>
         <dl class="record-facts">
           <div><dt>State</dt><dd class="company-state"></dd></div>
           <div><dt>Status</dt><dd><span class="company-status"></span></dd></div>
           <div><dt>Incorporated</dt><dd><time></time></dd></div>
         </dl>
+        <details class="record-details" name="company-details">
+          <summary>Details</summary>
+          <dl><div><dt>Paid-up capital</dt><dd></dd></div></dl>
+        </details>
       </li>
     </template>
     <script type="module" src="/src/main.ts"></script>

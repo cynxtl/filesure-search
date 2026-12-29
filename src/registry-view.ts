@@ -41,51 +41,57 @@ function recoveryMessage(result: FilteredSearchResult, diagnostics: FilterDiagno
 
 export function createRegistryView(
   onClearFilters: (keys: (keyof CompanyFilters)[]) => void,
-  onLoadMore: () => void,
+  onPage: (page: number) => void,
+  onSuggestion: (spelling: string) => void,
 ) {
   const title = document.querySelector<HTMLHeadingElement>('#results-title')!;
   const count = document.querySelector<HTMLParagraphElement>('#result-count')!;
   const announcement = document.querySelector<HTMLParagraphElement>('#announcement')!;
   const notice = document.querySelector<HTMLDivElement>('#filter-notice')!;
   const message = document.querySelector<HTMLDivElement>('#result-message')!;
-  const register = document.querySelector<HTMLDivElement>('#register')!;
+  const feedback = document.querySelector<HTMLDivElement>('#request-feedback')!;
   const records = document.querySelector<HTMLUListElement>('#records')!;
   const template = document.querySelector<HTMLTemplateElement>('#record-template')!;
-  const more = document.querySelector<HTMLDivElement>('#more-controls')!;
-  const loadMore = document.querySelector<HTMLButtonElement>('#load-more')!;
-  const suggestionsTitle = 'Possible CIN matches';
-
+  const pages = document.querySelector<HTMLElement>('#pagination')!;
   let pendingAnnouncement: number | undefined;
 
   function announce(text: string) {
     window.clearTimeout(pendingAnnouncement);
-    // Keep the results immediate while limiting feedback during rapid typing.
     pendingAnnouncement = window.setTimeout(() => { announcement.textContent = text; }, 180);
   }
 
-  function showMessage(heading: string, description?: string) {
-    message.replaceChildren();
+  function showMessage(heading: string, description?: string, container = message) {
+    container.replaceChildren();
     const label = document.createElement('p');
     label.className = 'message-title';
     label.textContent = heading;
-    message.append(label);
+    container.append(label);
     if (description) {
       const detail = document.createElement('p');
       detail.textContent = description;
-      message.append(detail);
+      container.append(detail);
     }
-    message.hidden = false;
+    container.hidden = false;
+  }
+
+  function clearFeedback() {
+    feedback.hidden = true;
+    feedback.replaceChildren();
+    records.removeAttribute('aria-busy');
   }
 
   function reset() {
+    window.clearTimeout(pendingAnnouncement);
+    clearFeedback();
     title.textContent = 'Results';
     count.hidden = true;
     notice.hidden = true;
     notice.replaceChildren();
     message.hidden = true;
-    register.hidden = true;
-    more.hidden = true;
+    records.hidden = true;
+    pages.hidden = true;
     records.replaceChildren();
+    pages.replaceChildren();
   }
 
   function makeRow({ company, match }: Row) {
@@ -123,31 +129,44 @@ export function createRegistryView(
     }
   }
 
-  function appendResults(result: FilteredSearchResult, pagination: SearchPagination, focusNewRow = true) {
-    if (focusNewRow) {
-      message.hidden = true;
-      if (result.kind === 'cin-suggestions' && result.suggestions.length) {
-        showMessage('No exact CIN match', 'Compare the full CINs below with the number you entered.');
-      }
-    }
-    const start = records.children.length;
-    const page = document.createDocumentFragment();
-    for (const row of resultRows(result)) page.append(makeRow(row));
-    records.append(page);
-    const shown = records.children.length;
-    const total = countLabel(pagination.total, 'company', 'companies');
-    count.textContent = shown < pagination.total ? `Showing ${shown} of ${total}` : total;
+  function renderPage(result: FilteredSearchResult, pagination: SearchPagination) {
+    const rows = resultRows(result);
+    for (const row of rows) records.append(makeRow(row));
+    records.hidden = !rows.length;
+
+    const { page, pageSize, total, totalPages } = pagination;
+    const totalLabel = countLabel(total, 'company', 'companies');
+    const start = (page - 1) * pageSize + 1;
+    const end = start + rows.length - 1;
+    count.textContent = totalPages > 1 && rows.length ? 'Showing ' + start + '–' + end + ' of ' + totalLabel : totalLabel;
     count.hidden = false;
-    register.hidden = !shown;
-    more.hidden = pagination.page >= pagination.totalPages;
+    if (totalPages <= 1) return;
 
-    if (focusNewRow) {
-      records.children[start]?.querySelector<HTMLElement>('.company-name')?.focus();
-      announce(`Showing ${shown} of ${total}.`);
+    const visible = new Set([1, totalPages]);
+    for (let number = Math.max(1, page - 1); number <= Math.min(totalPages, page + 1); number++) {
+      visible.add(number);
     }
+    let previous = 0;
+    for (const number of [...visible].sort((left, right) => left - right)) {
+      if (number - previous > 1) {
+        const gap = document.createElement('span');
+        gap.className = 'page-gap';
+        gap.textContent = '…';
+        gap.setAttribute('aria-hidden', 'true');
+        pages.append(gap);
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'button page-button';
+      button.textContent = String(number);
+      button.setAttribute('aria-label', 'Page ' + number);
+      if (number === page) button.setAttribute('aria-current', 'page');
+      else button.addEventListener('click', () => onPage(number));
+      pages.append(button);
+      previous = number;
+    }
+    pages.hidden = false;
   }
-
-  loadMore.addEventListener('click', onLoadMore);
 
   function render(result: FilteredSearchResult, filters: CompanyFilters, pagination?: SearchPagination) {
     reset();
@@ -188,7 +207,19 @@ export function createRegistryView(
       case 'name':
         if (diagnostics.kind === 'no-candidates') {
           feedback = 'No companies match your search.';
-          showMessage(feedback, 'Try a shorter name, a former name, or a full CIN.');
+          if (result.spellingSuggestion) {
+            const spelling = result.spellingSuggestion;
+            showMessage(feedback);
+            const suggestion = document.createElement('button');
+            suggestion.type = 'button';
+            suggestion.className = 'button';
+            suggestion.textContent = 'Search for “' + spelling + '”';
+            suggestion.addEventListener('click', () => onSuggestion(spelling));
+            message.append(suggestion);
+            feedback += ' Suggested search: ' + spelling + '.';
+          } else {
+            showMessage(feedback, 'Try a shorter name, a former name, or a full CIN.');
+          }
         }
         break;
       case 'cin-exact':
@@ -199,7 +230,7 @@ export function createRegistryView(
       case 'cin-suggestions':
         feedback = ['No exact CIN match.', feedback].filter(Boolean).join(' ');
         if (diagnostics.totalCount) {
-          title.textContent = suggestionsTitle;
+          title.textContent = 'Possible CIN matches';
           showMessage('No exact CIN match', result.suggestions.length
             ? 'Compare the full CINs below with the number you entered.'
             : 'Clear a filter above to see possible CIN matches.');
@@ -209,33 +240,37 @@ export function createRegistryView(
         break;
     }
 
-    if (pagination) appendResults(result, pagination, false);
+    if (pagination) renderPage(result, pagination);
     const resultFeedback = result.kind === 'cin-exact' && result.company ? 'Exact CIN match.' : '';
     announce([count.textContent + '.', resultFeedback, feedback].filter(Boolean).join(' '));
   }
 
   return {
     render,
-    appendResults,
-    pageError() {
-      showMessage('More companies could not be loaded', 'Try Load more again.');
-      announce('More companies could not be loaded.');
-    },
-    loading() {
-      reset();
-      showMessage('Loading companies…');
-      announce('Loading companies.');
+    prepareSearch: reset,
+    clearFeedback,
+    focusResults() { title.focus(); },
+    loading(navigating = false) {
+      const text = navigating ? 'Loading page…' : 'Searching companies…';
+      records.setAttribute('aria-busy', 'true');
+      message.hidden = true;
+      showMessage(text, undefined, feedback);
+      announce(text);
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
-      showMessage('Companies could not be loaded', 'Try loading the register again.');
+      records.removeAttribute('aria-busy');
+      showMessage('Search is temporarily unavailable', 'Your search can be retried.', feedback);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'button';
-      button.textContent = 'Retry loading companies';
-      button.addEventListener('click', onRetry);
-      message.append(button);
+      button.textContent = 'Retry search';
+      button.addEventListener('click', () => {
+        if (document.activeElement === button) title.focus({ preventScroll: true });
+        onRetry();
+      });
+      feedback.append(button);
       if (focusRetry) button.focus();
-      announce('Companies could not be loaded. Retry loading companies.');
+      announce('Search is temporarily unavailable. Retry search.');
     },
   };
 }
