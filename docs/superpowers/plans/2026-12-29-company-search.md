@@ -67,9 +67,11 @@ Blank and whitespace-only searches behave alike. Maharashtra alone lists 60 comp
 **Files** `README.md` and hosting configuration if required.
 
 - [x] Document local setup, data generation, ranking and CIN suggestion rules, validation commands, and the static deployment process. Label the catalog as fictional in the interface.
-- [ ] Deploy the verified production build to a static host. Use Playwright against the live URL to confirm the JSON loads and that name search, filter recovery, and CIN suggestions behave as they do locally.
-- [ ] Record the live URL and verification results in the README.
+- [x] Deploy the verified production build to a static host. Use Playwright against the live URL to confirm the JSON loads and that name search, filter recovery, and CIN suggestions behave as they do locally.
+- [x] Record the live URL and verification results in the README.
 
 **Release preparation** A clean install, 70 tests, strict type checking, the search evaluation, and the production build passed in a fresh checkout. Playwright verified the built site in Chromium with zero console errors during normal use. The retry test deliberately returned HTTP 503. Spoken screen-reader verification remains open.
+
+**Production verification** The [public Vercel deployment](https://filesure-search-ten.vercel.app/) loaded all 600 records over HTTPS. An unauthenticated Playwright session verified typo ranking, former-name matches, exact and possible CINs, filter recovery, and mobile details. The browser console reported no errors during these checks.
 
 **Acceptance** The README commands work from a clean checkout. The live site loads over HTTPS, its data request succeeds, and the three live search journeys pass. Record the URL and verification results with the deployment milestone.

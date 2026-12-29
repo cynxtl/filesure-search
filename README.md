@@ -2,6 +2,8 @@
 
 A static company lookup for CAs, lawyers, and business owners who have an incomplete name, a former name, or a slightly mistyped company identification number (CIN). The supplied CSV contains 600 fictional records.
 
+[Open the live FileSure demo](https://filesure-search-ten.vercel.app/)
+
 ## Setup
 
 Use Node.js 22.18 or a newer 22.x release.
@@ -41,4 +43,6 @@ The automated suite exercises data validation, search ranking, and filter diagno
 
 Import this GitHub repository into Vercel and select the branch to serve in production. The checked-in [Vercel configuration](vercel.json) selects Vite, installs with `npm ci --include=dev`, and runs `npm run build`. The build generates the catalog from `companies.csv` before Vite writes the site to `dist/`. The project uses Node.js 22.x and needs no environment variables.
 
-To preview the same output locally, run `npm run build` and then `npm exec -- vite preview`. After publishing, verify that the live site loads `companies.json` and repeat the name search, former-name, filter recovery, and CIN suggestion checks on the HTTPS URL.
+The live demo deploys from `main`. Playwright verified that the public HTTPS site loads all 600 records and supports name search, former-name matches, exact and possible CIN matches, filter recovery, and mobile use.
+
+To preview the same output locally, run `npm run build` and then `npm exec -- vite preview`.
