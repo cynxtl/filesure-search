@@ -4,7 +4,7 @@ A static company lookup for CAs, lawyers, and business owners who have an incomp
 
 ## Setup
 
-Use Node.js 22.18 or later.
+Use Node.js 22.18 or a newer 22.x release.
 
 ```sh
 npm ci
@@ -37,6 +37,8 @@ The dataset sweep recovered 600/600 exact registered names, 90/90 exact former-n
 
 The automated suite exercises data validation, search ranking, and filter diagnostics. The production preview was also checked with Playwright for the search and recovery flows, paging, keyboard navigation, live-region updates in Chromium’s accessibility tree, and layouts from 320 to 1440 px. Spoken screen-reader announcements still need a manual check.
 
-## Static deployment
+## Deploy on Vercel
 
-Run `npm run build` and publish `dist/` as the site root on a static host. To preview the same output locally, run `npm exec -- vite preview`. After publishing, verify that the live site loads `companies.json` and repeat the name search, filter recovery, and CIN suggestion checks on the HTTPS URL.
+Import this GitHub repository into Vercel and select the branch to serve in production. The checked-in [Vercel configuration](vercel.json) selects Vite, installs with `npm ci --include=dev`, and runs `npm run build`. The build generates the catalog from `companies.csv` before Vite writes the site to `dist/`. The project uses Node.js 22.x and needs no environment variables.
+
+To preview the same output locally, run `npm run build` and then `npm exec -- vite preview`. After publishing, verify that the live site loads `companies.json` and repeat the name search, former-name, filter recovery, and CIN suggestion checks on the HTTPS URL.

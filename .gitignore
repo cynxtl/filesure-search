@@ -3,3 +3,7 @@ dist/
 public/companies.json
 output/playwright/
 .playwright-cli/
+/.agents/
+/.vercel/
+.env
+.env.*
