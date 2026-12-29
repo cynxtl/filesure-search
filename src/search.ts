@@ -1,6 +1,6 @@
 import { CIN_SHAPE, cinShape, compareCompanies, compareText } from './companies.ts';
 import type { Company } from './companies.ts';
-import { isOneEditApart } from './edit-distance.ts';
+import { isOneEditApart, isWithinTwoEdits } from './edit-distance.ts';
 
 const MAX_QUERY_LENGTH = 160;
 const MIN_ANCHOR_LENGTH = 5;
@@ -18,7 +18,7 @@ export interface NameMatch {
 export type SearchResult =
   | { kind: 'blank' }
   | { kind: 'too-long'; maxLength: number }
-  | { kind: 'name'; matches: NameMatch[] }
+  | { kind: 'name'; matches: NameMatch[]; spellingSuggestion?: string }
   | { kind: 'cin'; exact: Company | null; suggestions: Company[] };
 
 interface NameForm {
@@ -195,6 +195,26 @@ function correctTwoTypos(
   return edits === 2 && new Set(corrected).size === tokens.length ? corrected : null;
 }
 
+function correctOneWordTwice(tokens: string[], vocabulary: Set<string>): { typed: string; replacement: string } | null {
+  const unknown = tokens.filter((token) => !vocabulary.has(token));
+  if (unknown.length !== 1) return null;
+
+  const [typed] = unknown;
+  const single = tokens.length === 1;
+  const minimum = single ? 7 : MIN_FALLBACK_WORD_LENGTH;
+  if (typed.length < minimum) return null;
+  if (!single && !tokens.some((token) => token !== typed && token.length >= MIN_ANCHOR_LENGTH)) return null;
+
+  let replacement: string | undefined;
+  for (const word of vocabulary) {
+    if (word.length < minimum || !isWithinTwoEdits(typed, word)) continue;
+    // A competing spelling or a blocked one-edit interpretation makes this fallback ambiguous.
+    if (replacement || isOneEditApart(typed, word)) return null;
+    replacement = word;
+  }
+  return replacement ? { typed, replacement } : null;
+}
+
 function rankNames(prepared: PreparedCompany[], scoreName: (name: PreparedName) => Evidence | null): NameMatch[] {
   const ranked: { match: NameMatch; evidence: Evidence }[] = [];
   for (const { company, names } of prepared) {
@@ -253,15 +273,30 @@ export function createCompanySearch(companies: readonly Company[]): (query: stri
     nameQuery.tokens.sort((left, right) => right.length - left.length || compareText(left, right));
     const alternatives = findTokenMatches(nameQuery.tokens, vocabulary);
     const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives));
-    if (matches.length || nameQuery.tokens.length < 2) return { kind: 'name', matches };
+    if (matches.length) return { kind: 'name', matches };
 
-    const corrected = correctTwoTypos(nameQuery.tokens, vocabulary, alternatives);
-    if (!corrected) return { kind: 'name', matches };
-    return {
-      kind: 'name',
-      matches: rankNames(prepared, (name) => corrected.every((token) => name.tokens.includes(token))
-        ? nameEvidence(nameQuery, name, 'fuzzy', corrected.length - 2)
-        : null),
-    };
+    const rankCorrected = (tokens: string[], unchangedTokenCount: number) => rankNames(prepared, (name) =>
+      tokens.every((token) => name.tokens.includes(token))
+        ? nameEvidence(nameQuery, name, 'fuzzy', unchangedTokenCount)
+        : null,
+    );
+
+    if (nameQuery.tokens.length > 1) {
+      const corrected = correctTwoTypos(nameQuery.tokens, vocabulary, alternatives);
+      if (corrected) {
+        const results = rankCorrected(corrected, corrected.length - 2);
+        if (results.length) return { kind: 'name', matches: results };
+      }
+    }
+
+    const correction = correctOneWordTwice(nameQuery.tokens, vocabulary);
+    if (!correction) return { kind: 'name', matches };
+    if (nameQuery.tokens.length === 1) {
+      return { kind: 'name', matches, spellingSuggestion: correction.replacement };
+    }
+
+    const corrected = nameQuery.tokens.map((token) => token === correction.typed ? correction.replacement : token);
+    if (new Set(corrected).size !== corrected.length) return { kind: 'name', matches };
+    return { kind: 'name', matches: rankCorrected(corrected, corrected.length - 1) };
   };
 }
