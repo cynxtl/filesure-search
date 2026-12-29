@@ -1,0 +1,196 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseCompanies } from '../scripts/parse-companies.ts';
+import type { Company } from './companies.ts';
+import { createCompanySearch } from './search.ts';
+
+const { companies } = parseCompanies(readFileSync(new URL('../companies.csv', import.meta.url), 'utf8'));
+const search = createCompanySearch(companies);
+const quillonCin = 'U91543WB1991PTC100411';
+
+function nameMatches(query: string, lookup = search) {
+  const result = lookup(query);
+  if (result.kind !== 'name') throw new Error(`Expected name search, got ${result.kind}`);
+  return result.matches;
+}
+
+function example(cin: string, name: string, formerName: string | null = null): Company {
+  return { cin, name, formerName, state: 'Delhi', status: 'Active', incorporated: '2000-01-01', paidUpCapitalInr: 0 };
+}
+
+describe('name search', () => {
+  it('ranks exact registered names before former names and retains companies sharing a name', () => {
+    const matches = nameMatches('Indrayani Healthcare Private Limited');
+    expect(matches.map(({ company, field, tier }) => [company.cin, field, tier]).slice(0, 4)).toEqual([
+      ['U85430KL1987PTC142059', 'current', 'exact'],
+      ['U76948MH1992PTC107398', 'current', 'exact'],
+      ['U24017WB2005PTC127948', 'former', 'exact'],
+      ['U28050GJ2000PTC178227', 'former', 'exact'],
+    ]);
+  });
+
+  it('expands legal suffix abbreviations on both sides and preserves the matched former name', () => {
+    const [match] = nameMatches('  Everline Foods PRIVATE LIMITED  ');
+    expect(match).toMatchObject({
+      company: { cin: quillonCin },
+      field: 'former',
+      matchedName: 'Everline Foods Pvt Ltd',
+      tier: 'exact',
+    });
+    expect(nameMatches('Kaveriya Trading Pvt. Ltd.')[0]).toMatchObject({ field: 'current', tier: 'exact' });
+  });
+
+  it.each([
+    ['Indrayani Packaging (India) Private Limited', 'U89691DL2001PTC106302', 'U80723TN2002PTC165623'],
+    ['Indrayani Packaging India Private Limited', 'U80723TN2002PTC165623', 'U89691DL2001PTC106302'],
+  ])('prefers the entered punctuation for %s without losing the other registered name', (query, first, second) => {
+    expect(nameMatches(query).slice(0, 2).map(({ company, tier }) => [company.cin, tier]))
+      .toEqual([[first, 'exact'], [second, 'exact']]);
+  });
+
+  it('ranks an exact former name above a fuzzy current name and reports each CIN once', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Amberline Trading Limited'),
+      example('U12345DL2000PTC000002', 'Amberlien Trading Private Limited', 'Amberlien Trading Limited'),
+    ]);
+    const matches = nameMatches('Amberlien Trading Limited', lookup);
+    expect(matches.map(({ company, field, tier }) => [company.cin, field, tier])).toEqual([
+      ['U12345DL2000PTC000002', 'former', 'exact'],
+      ['U12345DL2000PTC000001', 'current', 'fuzzy'],
+    ]);
+  });
+
+  it('ranks a stronger former token match above a current prefix and prefers current on a tie', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Northland Trading Limited'),
+      example('U12345DL2000PTC000002', 'Dandelion Holdings Limited', 'North Trading Limited'),
+      example('U12345DL2000PTC000003', 'North Trading Private Limited'),
+    ]);
+    expect(nameMatches('North Trading', lookup).map(({ company, field }) => [company.cin, field])).toEqual([
+      ['U12345DL2000PTC000003', 'current'],
+      ['U12345DL2000PTC000002', 'former'],
+      ['U12345DL2000PTC000001', 'current'],
+    ]);
+  });
+
+  it('matches partial names by tokens and prefixes and gives supplied words weight', () => {
+    expect(nameMatches('Kaveri Trad')).toHaveLength(6);
+    expect(nameMatches('Kaveri Trad').every(({ tier }) => tier === 'partial')).toBe(true);
+    expect(nameMatches('Trading Kaveriya India').map(({ company }) => company.cin))
+      .toContain('U63583TN2003PTC100274');
+    expect(nameMatches('Kaveriya Trading India')[0].company.cin).toBe('U63583TN2003PTC100274');
+  });
+
+  it('recovers adjacent transpositions with a supporting token', () => {
+    expect(nameMatches('Kaveryia Trading')).toHaveLength(6);
+    expect(nameMatches('Kaveryia Trading').every(({ tier }) => tier === 'fuzzy')).toBe(true);
+  });
+
+  it('handles an inserted or missing letter with an exact supporting token', () => {
+    const lookup = createCompanySearch([example('U12345DL2000PTC000001', 'Cedar Trading Limited')]);
+    for (const query of ['Cedaar Trading', 'Cedar Tradng']) {
+      expect(nameMatches(query, lookup)[0]).toMatchObject({ tier: 'fuzzy', company: { name: 'Cedar Trading Limited' } });
+    }
+  });
+
+  it('keeps distinct words available for both a prefix and a typo', () => {
+    const lookup = createCompanySearch([example('U12345DL2000PTC000001', 'Pineapple Pinnacle Limited')]);
+    expect(nameMatches('Pin Pineapplz', lookup)[0]).toMatchObject({
+      tier: 'fuzzy',
+      company: { name: 'Pineapple Pinnacle Limited' },
+    });
+  });
+
+  it('recovers a distinctive single-word typo across multiple companies without requiring a second word', () => {
+    const matches = nameMatches('Wetsbrooke');
+    expect(matches.length).toBeGreaterThan(1);
+    expect(matches.some(({ company }) => company.cin === 'U21546KA2008PLC103425')).toBe(true);
+    expect(matches.every(({ matchedName, tier }) => /^Westbrooke\b/.test(matchedName) && tier === 'fuzzy')).toBe(true);
+  });
+
+  it('requires a unique spelling for a single-token correction and rejects short fuzzy tokens', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Amberland Trading Limited'),
+      example('U12345DL2000PTC000002', 'Amberlane Trading Limited'),
+      example('U12345DL2000PTC000003', 'Alto Trading Limited'),
+      example('U12345DL2000PTC000004', 'Cedar Trading Limited'),
+    ]);
+    expect(nameMatches('Amberlanx', lookup)).toEqual([]);
+    expect(nameMatches('Atlo Trading', lookup)).toEqual([]);
+    expect(nameMatches('Ceadr Trading', lookup)[0]).toMatchObject({ tier: 'fuzzy', company: { name: 'Cedar Trading Limited' } });
+  });
+
+  it.each(['Zqxvob Pmrgtk', 'Kaveriya Trading Zqxvob', 'Kaveryia Zqxvob', 'Private Limited', 'Va', 'Vas', 'UP'])
+  ('returns no name matches for %s', (query) => {
+    expect(nameMatches(query)).toEqual([]);
+  });
+
+  it('does not satisfy two distinct query tokens using one name token', () => {
+    expect(nameMatches('Kaveri Kaveriya')).toEqual([]);
+  });
+
+  it('breaks ties by registered name, state, and CIN regardless of source order', () => {
+    const lookup = createCompanySearch([...companies].reverse());
+    const query = 'Kaveriya Trading Private Limited';
+    const rankedCins = (matches: ReturnType<typeof nameMatches>) =>
+      matches.filter(({ tier }) => tier === 'exact').map(({ company }) => company.cin);
+    expect(rankedCins(nameMatches(query))).toEqual([
+      'U50182KA1985PTC129592',
+      'U80190KA2024PTC165760',
+      'U34950MH2019PTC101370',
+      'U66002MH2011PTC161650',
+      'U36548UP1993PTC155348',
+    ]);
+    expect(lookup(query)).toEqual(search(query));
+  });
+});
+
+describe('CIN search', () => {
+  it('normalizes case and pasted whitespace and returns only the exact match', () => {
+    expect(search('  u91543wb 1991ptc100411\n')).toMatchObject({
+      kind: 'cin', exact: { cin: quillonCin }, suggestions: [],
+    });
+  });
+
+  it.each([
+    'U91543WB1991PTC100441', // digit substitution
+    'U91543WB1991PTC100141', // adjacent digit swap
+    'U9I543WB1991PTC100411', // letter in a digit position
+    'U91543W81991PTC100411', // digit in a letter position
+    'U9154W3B1991PTC100411', // adjacent letter and digit swap
+    'U91543WB1991PTC10041!', // punctuation in a digit position
+  ])('returns suggestions without an exact match for %s', (query) => {
+    const result = search(query);
+    expect(result).toMatchObject({ kind: 'cin', exact: null });
+    if (result.kind !== 'cin') throw new Error('Expected a CIN search');
+    expect(result.suggestions.map(({ cin }) => cin)).toContain(quillonCin);
+  });
+
+  it('returns no suggestions for an unrelated CIN or one requiring two substitutions', () => {
+    for (const query of ['L00000AA2020PLC000000', 'U91543WB1991PTC100499']) {
+      expect(search(query)).toEqual({ kind: 'cin', exact: null, suggestions: [] });
+    }
+  });
+
+  it('sorts equidistant suggestions and suppresses them when an exact match exists', () => {
+    const alpha = example('U12345DL2000PTC000001', 'Alpha Limited');
+    const beta = example('U12345DL2000PTC000002', 'Beta Limited');
+    const query = 'U12345DL2000PTC000003';
+
+    expect(createCompanySearch([beta, alpha])(query)).toEqual({ kind: 'cin', exact: null, suggestions: [alpha, beta] });
+    expect(createCompanySearch([alpha, beta])(query)).toEqual({ kind: 'cin', exact: null, suggestions: [alpha, beta] });
+    expect(createCompanySearch([alpha, beta])(alpha.cin)).toEqual({ kind: 'cin', exact: alpha, suggestions: [] });
+  });
+});
+
+describe('query boundaries', () => {
+  it.each(['', '  \t\n '])('returns the blank state for %j', (query) => {
+    expect(search(query)).toEqual({ kind: 'blank' });
+  });
+
+  it('accepts 160 trimmed characters and rejects longer text before matching', () => {
+    expect(search(`  ${'x'.repeat(160)}  `)).toEqual({ kind: 'name', matches: [] });
+    expect(search('x'.repeat(161))).toEqual({ kind: 'too-long', maxLength: 160 });
+    expect(search(`Kaveriya Trading ${'x'.repeat(50_000)}`)).toEqual({ kind: 'too-long', maxLength: 160 });
+  });
+});

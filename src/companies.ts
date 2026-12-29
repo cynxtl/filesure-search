@@ -13,3 +13,9 @@ export interface CompanyCatalog {
   states: string[];
   statuses: string[];
 }
+
+export const CIN_SHAPE = 'LDDDDDLLDDDDLLLDDDDDD';
+
+export function cinShape(value: string): string {
+  return value.replace(/[A-Z]/g, 'L').replace(/[0-9]/g, 'D');
+}

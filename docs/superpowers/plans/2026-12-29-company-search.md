@@ -19,12 +19,14 @@
 
 ## 2. Implement and test name and CIN matching
 
-**Files** `src/search.ts` and `src/search.test.ts`.
+**Files** `src/search.ts`, `src/edit-distance.ts`, and `src/search.test.ts`.
 
-- [ ] Build a CIN lookup and prepare normalized current and former names and their tokens once. Normalize the query once per change.
-- [ ] Rank complete name matches first, token and prefix matches next, and close spelling matches last. Within a tier, prefer current-name matches when match quality is equivalent. Preserve exact punctuation as a tiebreaker for equivalent normalized names. Give meaningful words more weight than legal suffixes. Allow adjacent transpositions in name typo matching and require stronger evidence for short tokens.
-- [ ] For remaining ties, sort by registered name, state, and full CIN using a fixed comparison rule. Apply the same tie order to CIN suggestions. Check trimmed input length before matching and return a length message for queries over 160 characters. Require a meaningful token match or a close, corroborated spelling match before returning candidates.
-- [ ] Return one result per CIN with its strongest match and the name field that matched. For a full CIN, normalize case and whitespace and check equality first. If there is no exact hit, allow one substitution or one adjacent transposition for a plausible full-length CIN query and return those candidates as suggestions.
+- [x] Build a CIN lookup and prepare normalized current and former names and their tokens once. Normalize the query once per change.
+- [x] Rank complete name matches first, token and prefix matches next, and close spelling matches last. Within a tier, prefer current-name matches when match quality is equivalent. Preserve exact punctuation as a tiebreaker for equivalent normalized names. Give meaningful words more weight than legal suffixes.
+- [x] For remaining ties, sort by registered name, state, and full CIN using a fixed comparison rule. Apply the same tie order to CIN suggestions. Check trimmed input length before matching and return a length message for queries over 160 characters.
+- [x] Return one result per CIN with its strongest match and the name field that matched. For a full CIN, normalize case and whitespace and check equality first. If there is no exact hit, allow one substitution or one adjacent transposition for a plausible full-length CIN query, including an edit that changes the expected character type, and return those candidates as suggestions.
+
+**Thresholds** Each meaningful query word must be accounted for. Prefixes require four characters on a single-word query and three in a multi-word query. One insertion, deletion, substitution, or adjacent transposition is allowed on one word of five or more characters when the other words provide exact or prefix evidence. A single-word typo requires at least seven characters in both the query and candidate, exactly one plausible corrected spelling in the catalog, and no exact token or prefix match.
 
 **Acceptance**
 
@@ -33,6 +35,7 @@
 - `Kaveri Trad` reaches Kaveriya Trading candidates through prefixes, and `Kaveryia Trading` recovers them through a transposition. A weak match on a legal suffix alone is excluded.
 - A lowercase, whitespace-padded `U91543WB1991PTC100411` resolves to the exact record. `U91543WB1991PTC100441` yields no exact hit and can suggest the original CIN. Test a transposition, an unrelated CIN, and suppression of suggestions when an exact hit exists.
 - A 160-character query is accepted for matching. A 161-character query and a much longer paste receive length feedback without fuzzy scoring. An unrelated name such as `Zqxvob Pmrgtk` returns zero results. Shuffling input records leaves ranked results and suggestions in the same order.
+- `Wetsbrooke` recovers Westbrooke matches across multiple companies. Synthetic fixtures check that two plausible single-word corrections are rejected and that a prefix and typo must match distinct words. Unrelated extra words and short ambiguous prefixes return zero results.
 
 ## 3. Apply filters and explain what they removed
 

@@ -1,4 +1,5 @@
 import { parse } from 'csv-parse/sync';
+import { CIN_SHAPE, cinShape } from '../src/companies.ts';
 import type { Company, CompanyCatalog } from '../src/companies.ts';
 
 const expectedHeader = [
@@ -11,7 +12,6 @@ const expectedHeader = [
   'paid_up_capital_inr',
 ];
 
-const cinPattern = /^[A-Z][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 interface CsvRecord {
@@ -45,7 +45,7 @@ export function parseCompanies(source: string): CompanyCatalog {
     const [cin, name, formerName, state, incorporated, status, capital] = record;
     const line = info.lines;
 
-    if (!cinPattern.test(cin)) {
+    if (cinShape(cin) !== CIN_SHAPE) {
       throw new Error(`Line ${line}: company_number must be a 21-character CIN`);
     }
     if (seenCins.has(cin)) {
