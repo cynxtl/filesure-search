@@ -2,7 +2,7 @@
 
 Search 600 fictional companies by registered name, former name, or CIN. V1 and v2 are available as separate public demos.
 
-[Open the v2 demo](https://filesure-search-v2.vercel.app/) · [Open the v1 baseline](https://filesure-search-ten.vercel.app/)
+[Open the v2 demo](https://filesure-search-v2.vercel.app/) · [Browse the v2.0.0 source](https://github.com/cynxtl/filesure-search/tree/v2.0.0) · [Open the v1 baseline](https://filesure-search-ten.vercel.app/)
 
 ## Run v2 locally
 
@@ -27,10 +27,10 @@ The import validates and atomically replaces the complete catalog snapshot. Appl
 
 ## Search and API
 
-- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies state and status filters, and returns 20 results plus totals and recovery counts. The client downloads only the requested page. The register shows numbered pages and compact cards with company type, paid-up capital and any former name visible.
+- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, applies filters and sorting, and returns up to 20 results with facet counts and filter recovery. The client downloads only the requested page. The register shows numbered pages and compact cards with company type, paid-up capital and any former name visible.
 - Exact registered names rank above exact former names, which rank above fuzzy registered names. Token and prefix matching handle incomplete queries. Indexed deletion keys find potential typos, including adjacent swaps. Global spelling ambiguity and context still control whether a typo can be accepted.
 - Exact CINs use indexed equality. A missing exact CIN can produce separate one-edit suggestions. An exact CIN hidden by filters remains an exact-match result with recovery information.
-- `GET /api/search` accepts `q`, `state`, `status`, and a positive integer `page`. Repeat state, status, or type parameters for multiple values in a group. The endpoint also accepts incorporation and capital bounds and a sort option. Facet counts apply the other filters across all results. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
+- `GET /api/search` accepts a query and a positive integer page number. Repeat state, status, or type parameters for multiple values in a group. The endpoint also accepts incorporation and capital bounds and a sort option. Facet counts apply the other filters across all results. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
 - One repeatable-read transaction per search protects against concurrent catalog changes. Numbered pages are stable on a fixed catalog. An import between requests can change the contents of later pages. The Neon WebSocket client supports the dependent queries inside that transaction through the pooled endpoint.
 
 ## Evaluation and verification

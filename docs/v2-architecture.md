@@ -25,3 +25,5 @@ Warm selective lookups at 100,000 local rows remained inexpensive. A selective q
 Deploy v2 to a separate Vercel project. Set the pooled `DATABASE_URL` as a sensitive server-side variable and pin `NEON_DEVELOPMENT_ENDPOINT` to the independently verified endpoint ID. Keep the Node.js major version and function region pinned by the repository configuration. TypeScript rewrites source imports to `.js` when Vercel emits the server function.
 
 Share [v1](https://filesure-search-ten.vercel.app/) if v2 is unavailable. Restore the last verified deployment within the v2 Vercel project for a v2 rollback. This keeps the v1 project, its domain, and the `v1.0.0` tag independent of v2.
+
+The [v2.0.0 tag](https://github.com/cynxtl/filesure-search/tree/v2.0.0) contains the application and build inputs used for the [verified v2 deployment](https://vercel.com/cynxtls-projects/filesure-search-v2/FFWP3YTgRBv46q9nz8QQZxLKc1xd), plus the final benchmark, test tooling and documentation. Release verification compared the archived deployment inputs with the tagged tree and compared a fresh build's public assets with the live site's responses.
