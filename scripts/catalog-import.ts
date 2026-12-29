@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { normalizeName } from '../src/search.ts';
 import { parseCompanies } from './parse-companies.ts';
 
-export interface SqlSession {
-  query(sql: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
-}
+import { transaction, type SqlSession } from '../src/server/sql-session.ts';
+export { transaction, type SqlSession } from '../src/server/sql-session.ts';
 
 interface CompanyRow {
   cin: string;
@@ -61,17 +60,6 @@ export function prepareCatalog(source: Uint8Array): CatalogSnapshot {
   };
 }
 
-export async function transaction<T>(session: SqlSession, action: () => Promise<T>, begin = 'BEGIN'): Promise<T> {
-  await session.query(begin);
-  try {
-    const result = await action();
-    await session.query('COMMIT');
-    return result;
-  } catch (error) {
-    await session.query('ROLLBACK');
-    throw error;
-  }
-}
 
 export const catalogLockKey = [887511, 1] as const;
 

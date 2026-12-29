@@ -21,7 +21,7 @@ export type SearchResult =
   | { kind: 'name'; matches: NameMatch[]; spellingSuggestion?: string }
   | { kind: 'cin'; exact: Company | null; suggestions: Company[] };
 
-interface NameForm {
+export interface NameForm {
   literal: string;
   normalized: string;
   tokens: string[];
@@ -238,65 +238,89 @@ function rankNames(prepared: PreparedCompany[], scoreName: (name: PreparedName) 
   return ranked.map(({ match }) => match);
 }
 
+function prepareCompany(company: Company): PreparedCompany {
+  const names = [prepareName(company.name, 'current')];
+  if (company.formerName) names.push(prepareName(company.formerName, 'former'));
+  return { company, names };
+}
+
+type ClassifiedQuery =
+  | Extract<SearchResult, { kind: 'blank' | 'too-long' }>
+  | { kind: 'name'; form: NameForm }
+  | { kind: 'cin'; cin: string };
+
+export function classifyCompanyQuery(input: string): ClassifiedQuery {
+  const query = input.trim();
+  if (!query) return { kind: 'blank' };
+  if (query.length > MAX_QUERY_LENGTH) return { kind: 'too-long', maxLength: MAX_QUERY_LENGTH };
+
+  const cin = query.replace(/\s/gu, '').replace(/[a-z]/g, (letter) => letter.toUpperCase());
+  if (Math.abs(cin.length - CIN_SHAPE.length) <= 1) {
+    const shape = cinShape(cin);
+    if (shape === CIN_SHAPE || isOneEditApart(shape, CIN_SHAPE)) {
+      return { kind: 'cin', cin };
+    }
+  }
+
+  return { kind: 'name', form: normalizeName(query) };
+}
+
+function rankPreparedNames(nameQuery: NameForm, prepared: PreparedCompany[], vocabulary: Set<string>): Extract<SearchResult, { kind: 'name' }> {
+  if (nameQuery.tokens.length === 0) return { kind: 'name', matches: [] };
+
+  // Assign longer prefixes first, so a shorter prefix can still match the other word.
+  const tokens = [...nameQuery.tokens].sort((left, right) => right.length - left.length || compareText(left, right));
+  nameQuery = { ...nameQuery, tokens };
+  const alternatives = findTokenMatches(nameQuery.tokens, vocabulary);
+  const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives));
+  if (matches.length) return { kind: 'name', matches };
+
+  const rankCorrected = (tokens: string[], unchangedTokenCount: number) => rankNames(prepared, (name) =>
+    tokens.every((token) => name.tokens.includes(token))
+      ? nameEvidence(nameQuery, name, 'fuzzy', unchangedTokenCount)
+      : null,
+  );
+
+  if (nameQuery.tokens.length > 1) {
+    const corrected = correctTwoTypos(nameQuery.tokens, vocabulary, alternatives);
+    if (corrected) {
+      const results = rankCorrected(corrected, corrected.length - 2);
+      if (results.length) return { kind: 'name', matches: results };
+    }
+  }
+
+  const correction = correctOneWordTwice(nameQuery.tokens, vocabulary);
+  if (!correction) return { kind: 'name', matches };
+  if (nameQuery.tokens.length === 1) {
+    return { kind: 'name', matches, spellingSuggestion: correction.replacement };
+  }
+
+  const corrected = nameQuery.tokens.map((token) => token === correction.typed ? correction.replacement : token);
+  if (new Set(corrected).size !== corrected.length) return { kind: 'name', matches };
+  return { kind: 'name', matches: rankCorrected(corrected, corrected.length - 1) };
+}
+
+export function rankCompanyNames(form: NameForm, companies: readonly Company[], vocabulary: Set<string>): Extract<SearchResult, { kind: 'name' }> {
+  return rankPreparedNames(form, [...companies].sort(compareCompanies).map(prepareCompany), vocabulary);
+}
+
 export function createCompanySearch(companies: readonly Company[]): (query: string) => SearchResult {
   const ordered = [...companies].sort(compareCompanies);
   const byCin = new Map(ordered.map((company) => [company.cin, company]));
+  const prepared = ordered.map(prepareCompany);
   const vocabulary = new Set<string>();
-  const prepared = ordered.map((company) => {
-    const names = [prepareName(company.name, 'current')];
-    if (company.formerName) names.push(prepareName(company.formerName, 'former'));
+  for (const { names } of prepared) {
     for (const { tokens } of names) {
       for (const token of tokens) vocabulary.add(token);
     }
-    return { company, names };
-  });
+  }
 
   return (input) => {
-    const query = input.trim();
-    if (!query) return { kind: 'blank' };
-    if (query.length > MAX_QUERY_LENGTH) return { kind: 'too-long', maxLength: MAX_QUERY_LENGTH };
-
-    const cin = query.replace(/\s/gu, '').replace(/[a-z]/g, (letter) => letter.toUpperCase());
-    if (Math.abs(cin.length - CIN_SHAPE.length) <= 1) {
-      const shape = cinShape(cin);
-      if (shape === CIN_SHAPE || isOneEditApart(shape, CIN_SHAPE)) {
-        const exact = byCin.get(cin) ?? null;
-        const suggestions = exact ? [] : ordered.filter((company) => isOneEditApart(cin, company.cin));
-        return { kind: 'cin', exact, suggestions };
-      }
-    }
-
-    const nameQuery = normalizeName(query);
-    if (nameQuery.tokens.length === 0) return { kind: 'name', matches: [] };
-
-    // Assign longer prefixes first, so a shorter prefix can still match the other word.
-    nameQuery.tokens.sort((left, right) => right.length - left.length || compareText(left, right));
-    const alternatives = findTokenMatches(nameQuery.tokens, vocabulary);
-    const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives));
-    if (matches.length) return { kind: 'name', matches };
-
-    const rankCorrected = (tokens: string[], unchangedTokenCount: number) => rankNames(prepared, (name) =>
-      tokens.every((token) => name.tokens.includes(token))
-        ? nameEvidence(nameQuery, name, 'fuzzy', unchangedTokenCount)
-        : null,
-    );
-
-    if (nameQuery.tokens.length > 1) {
-      const corrected = correctTwoTypos(nameQuery.tokens, vocabulary, alternatives);
-      if (corrected) {
-        const results = rankCorrected(corrected, corrected.length - 2);
-        if (results.length) return { kind: 'name', matches: results };
-      }
-    }
-
-    const correction = correctOneWordTwice(nameQuery.tokens, vocabulary);
-    if (!correction) return { kind: 'name', matches };
-    if (nameQuery.tokens.length === 1) {
-      return { kind: 'name', matches, spellingSuggestion: correction.replacement };
-    }
-
-    const corrected = nameQuery.tokens.map((token) => token === correction.typed ? correction.replacement : token);
-    if (new Set(corrected).size !== corrected.length) return { kind: 'name', matches };
-    return { kind: 'name', matches: rankCorrected(corrected, corrected.length - 1) };
+    const query = classifyCompanyQuery(input);
+    if (query.kind === 'name') return rankPreparedNames(query.form, prepared, vocabulary);
+    if (query.kind !== 'cin') return query;
+    const exact = byCin.get(query.cin) ?? null;
+    const suggestions = exact ? [] : ordered.filter((company) => isOneEditApart(query.cin, company.cin));
+    return { kind: 'cin', exact, suggestions };
   };
 }
