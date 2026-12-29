@@ -197,7 +197,7 @@ button:disabled { opacity: .65; cursor: default; }
 }
 .filter-panel fieldset { min-inline-size: 0; padding: 0; margin: 12px 0; border: 0; }
 .filter-panel legend { margin-block-end: 5px; padding: 0; color: var(--ink); font-size: 14px; font-weight: 700; }
-#facet-help, .range-hint { color: var(--muted); font-size: 12px; }
+.range-hint { color: var(--muted); font-size: 12px; }
 .facet-options label {
   display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center;
   margin: 0; min-height: 32px; font-weight: 500; cursor: pointer;
@@ -273,6 +273,9 @@ button:disabled { opacity: .65; cursor: default; }
 .record time, .company-capital { font-variant-numeric: tabular-nums; }
 .company-status { color: var(--muted); font-weight: 600; }
 .company-status[data-status="Active"] { color: var(--accent); }
+.company-status[data-status="Amalgamated"] { color: #3f5f7b; }
+.company-status[data-status="Strike Off"] { color: #9b3737; }
+.company-status[data-status="Under Liquidation"] { color: #805700; }
 .company-former, .match-note {
   margin-block-start: 3px;
   color: var(--muted);

@@ -173,7 +173,6 @@ export function createFilterControls(onChange: () => void) {
           name.textContent = labelFor(key, value);
           count.className = 'facet-count';
           input.type = 'checkbox';
-          input.setAttribute('aria-describedby', 'facet-help');
           input.addEventListener('change', () => {
             if (input.checked) filters = { ...filters, [key]: [...selections(filters[key]), value] };
             else removeValue(key, value);
