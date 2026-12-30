@@ -182,19 +182,6 @@ h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045e
   height: 87%;
   object-fit: contain;
 }
-.hero-greenery { --travel: 15px; inset: auto auto 8% 7%; width: 17%; height: 26%; }
-.hero-greenery span {
-  position: absolute;
-  width: 38%;
-  height: 64%;
-  inset: auto auto 0 36%;
-  border-radius: 85% 5%;
-  transform-origin: bottom left;
-  background: linear-gradient(130deg, #83a995, #38765f);
-}
-.hero-greenery span:first-child { rotate: -53deg; scale: .76; }
-.hero-greenery span:nth-child(2) { rotate: -17deg; }
-.hero-greenery span:nth-child(3) { rotate: 28deg; scale: .85; }
 .hero-magnifier {
   --travel: 24px;
   inset: 45% auto auto 59%;

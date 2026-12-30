@@ -76,7 +76,7 @@ async (page) => {
   await page.mouse.move(art.x + 10, art.y + 10);
   await page.waitForFunction(() => {
     const positions = [...document.querySelectorAll('.hero-layer')].map((layer) => getComputedStyle(layer).transform);
-    return new Set(positions).size === 4;
+    return positions.length === 3 && new Set(positions).size === 3;
   });
   assert(JSON.stringify(await landingLayout(page)) === JSON.stringify(beforeMotion), 'Pointer motion shifted the hero');
   await page.mouse.move(0, 0);
