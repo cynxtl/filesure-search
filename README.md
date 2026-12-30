@@ -2,7 +2,13 @@
 
 Search 600 fictional companies by registered name, former name, or CIN. V1 and v2 are available as separate public demos.
 
-[Open the v2 demo](https://filesure-search-v2.vercel.app/) · [Browse the v2.0.0 source](https://github.com/cynxtl/filesure-search/tree/v2.0.0) · [Open the v1 baseline](https://filesure-search-ten.vercel.app/)
+[Open the v2 demo](https://filesure-search-v2.vercel.app/) · [Browse the current v2 source](https://github.com/cynxtl/filesure-search/tree/v2) · [Open the v1 baseline](https://filesure-search-ten.vercel.app/)
+
+## Using the search
+
+- The editorial landing page puts search and example queries beside a comparison of two companies with the same registered name. On phones, the comparison sits below the search controls and shows both full CINs and incorporation dates in a compact register.
+- Typing on the landing page opens a floating list of up to five ranked companies. Each suggestion shows the name, CIN, state and colour-coded status, with former-name and possible CIN matches identified. Use the arrow keys to highlight a company, Enter to select it, or Escape to close the list.
+- Use **Search** or **View all matching companies** to open the complete results. Selecting a suggestion searches by that company's exact CIN. The results view offers State and Status filters, removable chips, facet counts across all matching companies, contextual recovery and numbered pages. Clearing the query restores the landing page.
 
 ## Run v2 locally
 
@@ -27,7 +33,7 @@ The import validates and atomically replaces the complete catalog snapshot. Appl
 
 ## Search and API
 
-- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, returns up to 20 relevance-ranked results with State and Status facet counts and filter recovery. The client downloads only the requested page. The register shows numbered pages and compact cards with company type, paid-up capital and any former name visible.
+- The Vite frontend uses vanilla TypeScript. A Vercel Node function retrieves candidates from Neon Postgres, runs the shared TypeScript ranker, returns up to 20 relevance-ranked results with State and Status facet counts and filter recovery. Autocomplete uses the same first ranked page as full search and displays up to five records. Full search downloads one page per request. The register shows numbered pages and compact cards with company type, paid-up capital and any former name visible.
 - Exact registered names rank above exact former names, which rank above fuzzy registered names. Token and prefix matching handle incomplete queries. Indexed deletion keys find potential typos, including adjacent swaps. Global spelling ambiguity and context still control whether a typo can be accepted.
 - Exact CINs use indexed equality. A missing exact CIN can produce separate one-edit suggestions. An exact CIN hidden by filters remains an exact-match result with recovery information.
 - `GET /api/search` accepts a query and a positive integer page number. The web interface sends only State and Status selections. The API also supports company type, incorporation and capital bounds, and alternative sorts for API callers. Facet counts apply the other filters across all results. A blank `q` returns filter options. Queries over 160 trimmed characters return 400. A valid page beyond the result count returns an empty page with the true totals. Database failures return a retryable 503.
@@ -42,12 +48,21 @@ npm run build
 node --env-file=.env.local scripts/verify-search-api.ts --runtime
 ```
 
-See the [measured v1/v2 results](docs/v2-search-results.md), including precision and recall, initial transfer, latency, storage, and import times. The [architecture and rollback notes](docs/v2-architecture.md) explain where v2 spends time and how the deployments are isolated. The runtime check verifies catalog write denial on the actual pooled connection. Spoken screen-reader announcements still need a manual check.
+See the [measured v1/v2 results](docs/v2-search-results.md), including precision and recall, initial transfer, latency, storage, and import times. The [architecture and rollback notes](docs/v2-architecture.md) explain where v2 spends time and how the deployments are isolated. The runtime check verifies catalog write denial on the actual pooled connection. The [Playwright workflow](tests/browser/registry.js) covers the landing page, autocomplete, keyboard and touch input, matching, filter recovery, and pagination on desktop and at 320, 375, 390 and 430 px. To repeat it, open the production preview in a fresh Playwright CLI session and run:
+
+```sh
+npx --yes --package @playwright/cli@0.1.27 playwright-cli -s=registry-check open http://localhost:4173/
+npx --yes --package @playwright/cli@0.1.27 playwright-cli -s=registry-check run-code --filename tests/browser/registry.js
+```
+
+Spoken screen-reader announcements still need a manual check.
 
 ## Vercel configuration
 
 V2 runs in a separate Vercel project from [v1](https://filesure-search-ten.vercel.app/). The [Vercel configuration](vercel.json) uses Node.js 22.x from the package engines, a Singapore function region, and Vite's static output in `dist/`. The frontend build excludes the CSV and generated catalog JSON.
 
 Configure the server-only pooled `DATABASE_URL` as a sensitive value on the v2 project, and pin `NEON_DEVELOPMENT_ENDPOINT` to the matching Singapore compute. Keep the direct migration credential local. The stable v2 domain is public, and the deployed site returns 404 for the source CSV and catalog JSON.
+
+For a CLI deployment, deploy the committed v2 source to the existing v2 project in the correct Vercel scope. The [v2.0.0 tag](https://github.com/cynxtl/filesure-search/tree/v2.0.0) records the original v2 release. The public site serves the deployed commit from the v2 branch.
 
 To run a local production preview, use `npm run build` followed by `npm exec -- vite preview`.
