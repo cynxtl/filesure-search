@@ -72,14 +72,6 @@ button { cursor: pointer; }
   letter-spacing: -.045em;
 }
 
-.dataset-note {
-  margin-inline-start: auto;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: normal;
-}
-
 .brand-mark {
   position: relative;
   width: 28px;
