@@ -17,7 +17,10 @@ const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
 const landing = document.querySelectorAll<HTMLElement>('#landing-intro, #landing-examples');
 const compactTitle = document.querySelector<HTMLHeadingElement>('#search-title')!;
 const filterToolbar = document.querySelector<HTMLElement>('#search-filters')!;
-const controls = createFilterControls(() => searchChanged());
+const controls = createFilterControls(() => searchChanged(), async (filters, signal) => {
+  const { facets } = await fetchPage(searchParams({ ...currentSearch(1), filters }), signal);
+  return facets;
+});
 const view = createRegistryView(clearFilters, goToPage, searchFor);
 const typingDelay = 150;
 const feedbackDelay = 180;
@@ -82,16 +85,21 @@ function currentSearch(page: number) {
   };
 }
 
+function searchParams(input: ReturnType<typeof currentSearch>) {
+  const params = new URLSearchParams({ q: input.query, page: String(input.page) });
+  for (const key of visibleFilters) {
+    for (const value of input.filters[key] ?? []) params.append(key, value);
+  }
+  return params;
+}
+
 async function runSearch(input: ReturnType<typeof currentSearch>, navigating: boolean) {
   cancelSearch();
   view.clearFeedback();
   const active = document.activeElement;
   const controller = new AbortController();
   request = controller;
-  const params = new URLSearchParams({ q: input.query, page: String(input.page) });
-  for (const key of visibleFilters) {
-    for (const value of input.filters[key] ?? []) params.append(key, value);
-  }
+  const params = searchParams(input);
 
   const loading = window.setTimeout(() => {
     if (request === controller) view.loading(navigating);

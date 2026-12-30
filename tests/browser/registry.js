@@ -6,6 +6,7 @@ async (page) => {
   const attach = (target) => ({
     query: target.locator('#query'),
     filterButton: target.locator('#toggle-state'),
+    sheetButton: target.locator('#open-filters'),
     statusButton: target.locator('#toggle-status'),
     ready: () => target.locator('#state-options input').first().waitFor({ state: 'attached' }),
     state: target.locator('#state-options label').filter({ hasText: /^Maharashtra/ }).locator('input'),
@@ -188,8 +189,18 @@ async (page) => {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'output/playwright/v2-result-cards-desktop.png' });
 
+  await desktop.filterButton.press('Enter');
+  await page.keyboard.press('Tab');
+  assert(await page.locator('#state-options input:focus').count() === 1, 'Tab did not enter the State dropdown');
+  await page.keyboard.press('Escape');
+  assert(await desktop.filterButton.evaluate((button) => button === document.activeElement), 'Escape did not return desktop focus');
+  await desktop.filterButton.click();
+  await page.locator('.site-header').click();
+  assert(!await page.locator('#state-panel').isVisible(), 'Click away did not close the desktop dropdown');
   await desktop.filterButton.click();
   await desktop.state.check();
+  assert(await page.locator('#state-panel').isVisible(), 'A State selection closed the dropdown');
+  assert(await desktop.filterButton.getByText('Maharashtra', { exact: true }).isVisible(), 'Selected State is missing from its control');
   await desktop.count('2 companies');
   await desktop.statusButton.click();
   assert(!await page.locator('#state-panel').isVisible(), 'Both filter groups are open');
@@ -249,6 +260,10 @@ async (page) => {
   await desktop.count('18 companies');
   await page.locator('#status-options').getByRole('checkbox', { name: /^Amalgamated/ }).check();
   await desktop.count('Showing 1–20 of 28 companies');
+  assert(await page.locator('#status-panel').isVisible(), 'Multiple selections closed the Status dropdown');
+  assert(await desktop.statusButton.getByText('Active, Amalgamated', { exact: true }).isVisible()
+    && await desktop.statusButton.locator('.filter-count').innerText() === '2', 'Desktop summary lost the selection or count');
+  await page.screenshot({ path: 'output/playwright/v2-filter-dropdown-desktop.png' });
   assert((await statusCounts.allTextContents()).join() === '18,10,3,2', 'Status facet is not self-excluding');
   await page.getByRole('button', { name: 'Remove Status: Active filter' }).click();
   await desktop.count('10 companies');
@@ -292,7 +307,8 @@ async (page) => {
       await mobilePage.goto(url);
       const mobile = attach(mobilePage);
       await mobile.ready();
-      assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
+      assert(await mobile.sheetButton.isDisabled() && !await mobile.filterButton.isVisible(),
+        'Blank mobile query exposes a desktop filter or enables the sheet');
       const mobileArt = mobilePage.locator('#hero-art');
       await mobileArt.locator('img').evaluate((image) => image.decode());
       await mobilePage.evaluate(() => document.fonts.ready);
@@ -341,13 +357,49 @@ async (page) => {
       await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px cards overflow the viewport');
       await mobilePage.evaluate(() => window.scrollTo(0, 0));
-      await mobile.filterButton.tap();
-      if (width === 320) await mobilePage.screenshot({ path: 'output/playwright/v2-simplified-320-filters.png' });
-      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px open filters overflow the viewport');
+      await mobile.sheetButton.tap();
+      const sheet = mobilePage.getByRole('dialog', { name: 'Filters' });
+      await sheet.waitFor();
+      assert(await mobilePage.locator('#close-filters').evaluate((button) => button === document.activeElement),
+        'Sheet did not focus its Close button');
+      assert(await mobilePage.evaluate(() => getComputedStyle(document.documentElement).overflowY === 'hidden'),
+        'Sheet did not lock scrolling');
+      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px sheet overflows');
       await mobile.state.check();
-      await mobile.statusButton.tap();
+      await sheet.getByRole('checkbox', { name: 'Active 0', exact: true }).waitFor();
       await mobile.status.check();
+      assert(await mobilePage.locator('#result-count').innerText() === '6 companies'
+        && !await mobilePage.locator('#filter-chips').isVisible(), 'Draft edits changed committed results or chips');
+      if (width === 320) {
+        await mobilePage.locator('#sheet-feedback').waitFor({ state: 'hidden' });
+        await mobilePage.screenshot({ path: 'output/playwright/v2-filter-sheet-320.png' });
+        await mobilePage.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'hidden' });
+        assert(await mobile.sheetButton.evaluate((button) => button === document.activeElement), 'Escape did not restore sheet trigger focus');
+        await mobile.sheetButton.tap();
+        assert(!await mobile.state.isChecked() && !await mobile.status.isChecked(), 'Escape kept uncommitted selections');
+        await mobile.state.check();
+        const box = await sheet.boundingBox();
+        await mobilePage.touchscreen.tap(4, Math.max(1, box.y / 2));
+        await sheet.waitFor({ state: 'hidden' });
+        await mobile.sheetButton.tap();
+        assert(!await mobile.state.isChecked(), 'Backdrop dismissal kept an uncommitted selection');
+        await mobile.state.check();
+        await mobile.status.check();
+      }
+      await sheet.getByRole('button', { name: 'Apply filters' }).tap();
+      await sheet.waitFor({ state: 'hidden' });
+      assert(await mobile.sheetButton.getAttribute('aria-label') === 'Filters, 2 selected', 'Mobile selection count is inaccurate');
+      assert(await mobilePage.evaluate(() => getComputedStyle(document.documentElement).overflowY !== 'hidden'), 'Sheet did not unlock scrolling');
       await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).tap();
+      await mobile.count('2 companies');
+      await mobile.sheetButton.tap();
+      assert(await mobile.state.isChecked(), 'Recovery cleared the wrong filter');
+      await sheet.getByRole('button', { name: 'Clear all' }).tap();
+      assert(!await mobile.state.isChecked() && await mobilePage.locator('#result-count').innerText() === '2 companies',
+        'Clear all changed the committed results before Apply');
+      await sheet.getByRole('button', { name: 'Close' }).tap();
+      await sheet.waitFor({ state: 'hidden' });
       await mobile.count('2 companies');
       await mobilePage.getByRole('button', { name: 'Remove State: Maharashtra filter' }).tap();
       await mobile.count('6 companies');
@@ -373,6 +425,15 @@ async (page) => {
       await mobilePage.getByRole('button', { name: 'Next page' }).tap();
       await mobile.count('Showing 21–33 of 33 companies');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px pagination overflows');
+      if (width === 320) {
+        await mobile.sheetButton.tap();
+        await mobile.status.check();
+        await sheet.getByRole('button', { name: 'Apply filters' }).tap();
+        await mobile.count('18 companies');
+        assert(await mobile.records.count() === 18, 'Applying filters from page two did not return page one');
+        await mobilePage.getByRole('button', { name: 'Remove Status: Active filter' }).tap();
+        await mobile.count('Showing 1–20 of 33 companies');
+      }
       await mobile.query.fill('Manthan Argo');
       await mobile.count('3 companies');
       await mobile.query.fill('Everline Fods');

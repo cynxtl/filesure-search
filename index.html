@@ -75,17 +75,43 @@
 
       <section id="search-filters" class="filter-toolbar" aria-label="Search filters" hidden>
         <div class="filter-disclosures">
-          <button id="toggle-state" class="button filter-trigger" type="button" aria-controls="state-panel" aria-expanded="false" disabled>State</button>
-          <fieldset id="state-panel" class="filter-panel" hidden disabled>
-            <legend class="visually-hidden">State</legend>
-            <div id="state-options" class="facet-options"></div>
-          </fieldset>
-          <button id="toggle-status" class="button filter-trigger" type="button" aria-controls="status-panel" aria-expanded="false" disabled>Status</button>
-          <fieldset id="status-panel" class="filter-panel" hidden disabled>
-            <legend class="visually-hidden">Status</legend>
-            <div id="status-options" class="facet-options"></div>
-          </fieldset>
+          <div id="state-filter" class="filter-group">
+            <button id="toggle-state" class="button filter-trigger" type="button" aria-controls="state-panel" aria-expanded="false" disabled>
+              <span>State</span><span class="filter-summary">All states</span><span class="filter-count" hidden></span>
+            </button>
+            <fieldset id="state-panel" class="filter-panel" hidden disabled>
+              <legend>State</legend>
+              <div id="state-options" class="facet-options"></div>
+            </fieldset>
+          </div>
+          <div id="status-filter" class="filter-group">
+            <button id="toggle-status" class="button filter-trigger" type="button" aria-controls="status-panel" aria-expanded="false" disabled>
+              <span>Status</span><span class="filter-summary">All statuses</span><span class="filter-count" hidden></span>
+            </button>
+            <fieldset id="status-panel" class="filter-panel" hidden disabled>
+              <legend>Status</legend>
+              <div id="status-options" class="facet-options"></div>
+            </fieldset>
+          </div>
         </div>
+        <button id="open-filters" class="button filter-sheet-trigger" type="button" aria-haspopup="dialog" aria-controls="filter-sheet" disabled>
+          <svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-filters"/></svg>
+          Filters <span class="filter-count" hidden></span>
+        </button>
+        <dialog id="filter-sheet" class="filter-sheet" aria-labelledby="filter-sheet-title">
+          <div class="filter-sheet-content">
+            <header class="filter-sheet-header">
+              <h2 id="filter-sheet-title">Filters</h2>
+              <button id="close-filters" class="quiet-button" type="button" autofocus>Close</button>
+            </header>
+            <div id="sheet-options" class="filter-sheet-options"></div>
+            <footer class="filter-sheet-footer">
+              <p id="sheet-feedback" class="filter-sheet-feedback" role="status" hidden></p>
+              <button id="clear-draft" class="quiet-button" type="button">Clear all</button>
+              <button id="apply-filters" class="button" type="button">Apply filters</button>
+            </footer>
+          </div>
+        </dialog>
         <div class="applied-filters">
           <ul id="filter-chips" class="filter-chips" aria-label="Applied filters" hidden></ul>
           <button id="reset-filters" class="quiet-button" type="button" hidden>Clear filters</button>
@@ -122,6 +148,9 @@
       </symbol>
       <symbol id="icon-capital" viewBox="0 0 24 24">
         <rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>
+      </symbol>
+      <symbol id="icon-filters" viewBox="0 0 24 24">
+        <path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m8 1v4m-6 1v4" stroke-width="3"/>
       </symbol>
       <symbol id="icon-copy" viewBox="0 0 24 24">
         <rect x="8" y="8" width="12" height="12" rx="2"/><path d="M15 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>

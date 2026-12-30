@@ -8,7 +8,7 @@ Search 600 fictional companies by registered name, former name, or CIN. V1 and v
 
 - The editorial landing page pairs the headline with a layered office-building illustration and puts the search bar and example queries beneath it. The illustration responds to the cursor on desktop, stays static on phones, and respects reduced-motion preferences. The phone layout puts a full-width Search button beneath the field.
 - Typing on the landing page opens a floating list of up to five ranked companies. Each suggestion shows the name, CIN, state and colour-coded status, with former-name and possible CIN matches identified. Use the arrow keys to highlight a company, Enter to select it, or Escape to close the list.
-- Use **Search** or **View all matching companies** to open the complete results. Selecting a suggestion searches by that company's exact CIN. The results view offers State and Status filters, removable chips, facet counts across all matching companies, contextual recovery and numbered pages. Clearing the query restores the landing page.
+- Use **Search** or **View all matching companies** to open the complete results. Selecting a suggestion searches by that company's exact CIN. The results view offers State and Status filters, removable chips, facet counts across all matching companies, contextual recovery and numbered pages. On desktop, State and Status update results as you select options. On phones, the Filters sheet previews facet counts and applies selections together when you choose Apply filters. Clearing the query restores the landing page.
 
 ## Run v2 locally
 
