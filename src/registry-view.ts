@@ -42,6 +42,7 @@ export function createRegistryView(
 ) {
   const section = document.querySelector<HTMLElement>('.results-section')!;
   const title = document.querySelector<HTMLHeadingElement>('#results-title')!;
+  const pageLoading = document.querySelector<HTMLElement>('#page-loading')!;
   const count = document.querySelector<HTMLParagraphElement>('#result-count')!;
   const announcement = document.querySelector<HTMLParagraphElement>('#announcement')!;
   const clipboardStatus = document.querySelector<HTMLParagraphElement>('#clipboard-status')!;
@@ -83,6 +84,7 @@ export function createRegistryView(
   }
 
   function clearFeedback() {
+    pageLoading.hidden = true;
     feedback.hidden = true;
     feedback.replaceChildren();
     records.removeAttribute('aria-busy');
@@ -285,18 +287,23 @@ export function createRegistryView(
       showMessage('loading', 'Searching companies…', undefined, feedback);
     },
     clearFeedback,
-    focusResults() { title.focus(); },
+    revealResults(restoreFocus: boolean) {
+      if (restoreFocus) title.focus({ preventScroll: true });
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      section.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
+    },
     loading(navigating = false, announceChange = true) {
       section.hidden = false;
       const text = navigating ? 'Loading page…' : 'Searching companies…';
       records.setAttribute('aria-busy', 'true');
       message.hidden = true;
-      showMessage('loading', text, undefined, feedback);
+      if (navigating) pageLoading.hidden = false;
+      else showMessage('loading', text, undefined, feedback);
       if (announceChange) announce(text);
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
       section.hidden = false;
-      records.removeAttribute('aria-busy');
+      clearFeedback();
       if (records.hidden) title.classList.add('visually-hidden');
       const body = showMessage('error', 'Search is temporarily unavailable', 'Try again to reconnect.', feedback);
       const button = document.createElement('button');

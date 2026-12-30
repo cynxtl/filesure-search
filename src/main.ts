@@ -95,7 +95,7 @@ function searchParams(input: ReturnType<typeof currentSearch>) {
 async function runSearch(input: ReturnType<typeof currentSearch>, navigating: boolean) {
   cancelSearch();
   if (navigating) view.clearFeedback();
-  else view.loading(false, false);
+  view.loading(navigating, false);
   const active = document.activeElement;
   const controller = new AbortController();
   request = controller;
@@ -114,9 +114,7 @@ async function runSearch(input: ReturnType<typeof currentSearch>, navigating: bo
     }
     controls.updateFacets(response.facets);
     view.render(response.result, response.pagination);
-    if (navigating && (document.activeElement === active || document.activeElement === document.body)) {
-      view.focusResults();
-    }
+    if (navigating) view.revealResults(document.activeElement === active || document.activeElement === document.body);
   } catch {
     if (request === controller) {
       view.loadError(() => { void runSearch(input, navigating); },

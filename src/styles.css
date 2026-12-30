@@ -461,9 +461,26 @@ html:has(.filter-sheet[open]) { overflow: hidden; }
   border-radius: 7px; font-size: 14px; overflow-wrap: anywhere;
 }
 button:disabled { opacity: .65; cursor: default; }
-.results-section { min-width: 0; }
+.results-section { min-width: 0; scroll-margin-block-start: 12px; }
 .results-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; margin-block-end: 11px; }
 .results-heading:has(h2.visually-hidden) { margin: 0; }
+.results-heading-label { position: relative; padding-inline-end: 20px; }
+.page-loading {
+  position: absolute;
+  inset-inline-end: 1px;
+  inset-block-start: calc(50% - 7px);
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-inline-start-color: var(--accent);
+  border-radius: 50%;
+}
+.records[aria-busy="true"] { opacity: .85; }
+@media (prefers-reduced-motion: no-preference) {
+  .page-loading { animation: page-loading-spin .8s linear infinite; }
+  .records { transition: opacity 120ms ease-out; }
+}
+@keyframes page-loading-spin { to { transform: rotate(360deg); } }
 .results-heading h2 { font-size: 21px; font-weight: 700; letter-spacing: -.025em; }
 .result-count { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 

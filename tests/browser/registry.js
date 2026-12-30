@@ -544,11 +544,50 @@ async (page) => {
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
   await page.evaluate(() => dispatchEvent(new Event('release-old-response')));
   await desktop.count('Showing 1–20 of 33 companies');
-  await page.route(/\/api\/search\?.*page=2/, (route) => route.fulfill({ status: 503, json: { error: 'Unavailable' } }), { times: 1 });
+  const isSecondPage = (endpoint) => endpoint.pathname === '/api/search' && endpoint.searchParams.get('page') === '2';
+  await page.route(isSecondPage, (route) => route.fulfill({ status: 503, json: { error: 'Unavailable' } }), { times: 1 });
   await page.getByRole('button', { name: 'Page 2' }).click();
   await page.getByText('Search is temporarily unavailable', { exact: true }).waitFor();
-  assert((await desktop.cins()).length === 20, 'Page failure erased the current results');
-  await page.getByRole('button', { name: 'Retry search' }).click();
+  const indicator = page.locator('.results-heading #page-loading');
+  assert((await desktop.cins()).length === 20
+    && await page.getByRole('button', { name: 'Page 1' }).getAttribute('aria-current') === 'page'
+    && !await indicator.isVisible(), 'Page failure erased the current page or left loading feedback');
+
+  let releaseRetry;
+  const retryGate = new Promise((resolve) => { releaseRetry = resolve; });
+  await page.route(isSecondPage, async (route) => {
+    await retryGate;
+    await route.continue();
+  }, { times: 1 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: 'Retry search' }).press('Enter');
+  await indicator.waitFor();
+  assert(await indicator.evaluate((element) => getComputedStyle(element).animationName === 'none'),
+    'Reduced motion did not stop the loading animation');
+  await page.locator('#announcement').filter({ hasText: 'Loading page…' }).waitFor();
+  assert(await page.locator('#records').evaluate((element) => element.getAttribute('aria-busy') === 'true'
+    && Number(getComputedStyle(element).opacity) < 1), 'Pending cards are not muted or marked busy');
+  assert((await desktop.cins()).length === 20 && !await page.locator('#request-feedback').isVisible(),
+    'Loading removed the current cards or displayed feedback below pagination');
+  assert(await page.getByRole('button', { name: 'Page 1' }).getAttribute('aria-current') === 'page'
+    && (await page.locator('#result-count').innerText()).includes('1–20'), 'Loading changed the current page or count');
+  releaseRetry();
   await desktop.count('Showing 21–33 of 33 companies');
-  return 'Desktop and 320, 375, 390, and 430 px touch checks passed, including stale-response isolation and same-page retry.';
+  assert((await desktop.cins()).length === 13 && !await indicator.isVisible(), 'Retry did not update the page or clear the indicator');
+  assert(await page.getByRole('button', { name: 'Page 2' }).getAttribute('aria-current') === 'page', 'Retry did not update the active page');
+  assert(await page.locator('.results-section').evaluate((element) => Math.abs(element.getBoundingClientRect().top - 12) <= 1),
+    'Successful pagination did not scroll to the results');
+
+  await page.getByRole('button', { name: 'Page 1' }).click();
+  await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
+  await indicator.waitFor();
+  await desktop.query.fill('Everline Fods');
+  await desktop.records.getByText(/Former name match:.*close spelling/).first().waitFor();
+  await page.evaluate(() => dispatchEvent(new Event('release-old-response')));
+  await page.locator('html[data-old-response="released"]').waitFor({ state: 'attached' });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert((await desktop.cins()).includes('U91543WB1991PTC100411') && !await indicator.isVisible(),
+    'Stale page response overwrote the newer search');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  return 'Desktop and 320, 375, 390, and 430 px touch checks passed, including loading, scroll, stale responses and page retry.';
 }
