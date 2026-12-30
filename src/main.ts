@@ -1,4 +1,5 @@
 import './styles.css';
+import { createAutocomplete } from './autocomplete.ts';
 import type { FilterKey } from './filters.ts';
 import { createFilterControls, visibleFilters } from './filter-controls.ts';
 import { createRegistryView } from './registry-view.ts';
@@ -6,6 +7,10 @@ import type { SearchResponse } from './search-api.ts';
 import { classifyCompanyQuery } from './search.ts';
 
 const query = document.querySelector<HTMLInputElement>('#query')!;
+const form = document.querySelector<HTMLFormElement>('#search-form')!;
+const submitSearch = document.querySelector<HTMLButtonElement>('#submit-search')!;
+const autocomplete = createAutocomplete(form, query, (value, signal) =>
+  fetchPage(new URLSearchParams({ q: value, page: '1' }), signal), searchFor);
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
 const landing = document.querySelectorAll<HTMLElement>('#landing-intro, #landing-examples, #landing-comparison');
@@ -16,6 +21,7 @@ const view = createRegistryView(clearFilters, goToPage, searchFor);
 const typingDelay = 150;
 const feedbackDelay = 180;
 let ready = false;
+let showingResults = false;
 let request: AbortController | undefined;
 let debounce: number | undefined;
 
@@ -31,7 +37,7 @@ function cancelSearch() {
   request = undefined;
 }
 
-function searchChanged(delay = 0) {
+function searchChanged(delay = 0, submit = false) {
   cancelSearch();
   const current = query.value.trim();
   const classified = classifyCompanyQuery(current);
@@ -39,10 +45,13 @@ function searchChanged(delay = 0) {
   const hasTerms = classified.kind !== 'name' || classified.form.tokens.length > 0;
   const valid = Boolean(current) && !tooLong && hasTerms;
 
-  const isLanding = !current;
+  if (!current) showingResults = false;
+  if (submit && valid && ready) showingResults = true;
+  const isLanding = !showingResults;
   for (const element of landing) element.hidden = !isLanding;
   compactTitle.hidden = isLanding;
   filterToolbar.hidden = isLanding;
+  submitSearch.disabled = !ready || !valid;
   clearQuery.hidden = !query.value;
   if (current && !valid) query.setAttribute('aria-invalid', 'true');
   else query.removeAttribute('aria-invalid');
@@ -50,10 +59,12 @@ function searchChanged(delay = 0) {
     : current && !hasTerms ? 'Enter a company name or CIN.' : '';
   queryNote.hidden = !queryNote.textContent;
   if (!current) controls.clear();
-  controls.setEnabled(ready && valid);
+  controls.setEnabled(ready && showingResults && valid);
   controls.updateFacets(undefined);
+  autocomplete.update(isLanding, ready && valid ? current : '');
   if (!ready) return;
-  if (tooLong) view.render(classified);
+  if (isLanding) view.render({ kind: 'blank' });
+  else if (tooLong) view.render(classified);
   else if (!valid) view.render({ kind: 'blank' });
   else {
     view.prepareSearch();
@@ -115,7 +126,7 @@ function goToPage(page: number) {
 function searchFor(value: string) {
   query.value = value;
   query.focus();
-  searchChanged();
+  searchChanged(0, true);
 }
 
 function clearFilters(keys: FilterKey[]) {
@@ -137,9 +148,10 @@ async function loadOptions() {
   }
 }
 
-document.querySelector<HTMLFormElement>('#search-form')!.addEventListener('submit', (event) => {
+form.addEventListener('submit', (event) => {
   event.preventDefault();
-  searchChanged();
+  query.focus();
+  searchChanged(0, true);
 });
 query.addEventListener('input', (event) => {
   if (!(event instanceof InputEvent) || !event.isComposing) searchChanged(typingDelay);

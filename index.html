@@ -27,13 +27,22 @@
 
           <form id="search-form" class="search-form" role="search" aria-label="Company search">
             <label for="query">Company name or CIN</label>
-            <div class="search-field">
-              <span class="search-icon" aria-hidden="true"></span>
-              <input id="query" type="search" placeholder="e.g. Manthan Agro or full CIN"
-                aria-describedby="query-note" autocomplete="off" autocapitalize="off" spellcheck="false">
-              <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
+            <div class="search-controls">
+              <div class="search-field">
+                <span class="search-icon" aria-hidden="true"></span>
+                <input id="query" type="search" placeholder="Name or full CIN"
+                  aria-describedby="query-note" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
+              </div>
+              <button id="submit-search" class="button search-submit" type="submit" disabled>Search</button>
             </div>
             <p id="query-note" class="query-note" hidden></p>
+            <div id="company-suggestions" class="suggestions" hidden>
+              <p id="suggestion-message" class="suggestion-message"></p>
+              <ul id="suggestion-list" class="suggestion-list" role="listbox" aria-label="Company suggestions" hidden></ul>
+              <button id="view-all-matches" class="quiet-button suggestion-view-all" type="submit" hidden>View all matching companies</button>
+            </div>
+            <p id="suggestion-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
           </form>
 
           <div id="landing-examples" class="landing-examples">

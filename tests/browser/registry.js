@@ -4,7 +4,7 @@ async (page) => {
     if (!condition) throw new Error(message);
   };
   const attach = (target) => ({
-    query: target.getByRole('searchbox'),
+    query: target.locator('#query'),
     filterButton: target.locator('#toggle-state'),
     statusButton: target.locator('#toggle-status'),
     ready: () => target.locator('#state-options input').first().waitFor({ state: 'attached' }),
@@ -32,7 +32,7 @@ async (page) => {
   await desktop.ready();
   assert(await desktop.filterButton.isDisabled() && await desktop.statusButton.isDisabled(), 'Blank filters are enabled');
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Blank search shows results');
-  assert((await desktop.query.getAttribute('placeholder')).includes('Manthan Agro or full CIN'), 'Placeholder omits a supported input');
+  assert((await desktop.query.getAttribute('placeholder')).includes('Name or full CIN'), 'Placeholder omits a supported input');
   const landingHeadline = page.getByRole('heading', { name: 'Find the right company. Not just the right name.' });
   const comparison = page.getByRole('region', { name: 'Same name, different companies' });
   await landingHeadline.waitFor();
@@ -74,10 +74,28 @@ async (page) => {
   });
 
   await desktop.query.pressSequentially('Manthan');
+  const options = page.getByRole('option');
+  await options.nth(4).waitFor();
+  assert(await options.count() === 5 && await landingHeadline.isVisible() && await comparison.isVisible(),
+    'Typing did not preserve the hero with exactly five suggestions');
+  assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Typing opened full results');
+  const suggestedCins = await options.locator('.suggestion-cin').allTextContents();
+  await page.screenshot({ path: 'output/playwright/v2-autocomplete-desktop.png' });
+  await desktop.query.press('ArrowDown');
+  assert(await options.first().getAttribute('aria-selected') === 'true', 'Down arrow did not highlight a suggestion');
+  await desktop.query.press('Escape');
+  assert(!await options.first().isVisible() && await desktop.query.inputValue() === 'Manthan', 'Escape changed the query or left suggestions open');
+  await desktop.query.press('ArrowDown');
+  await options.first().waitFor();
+  for (let step = 0; step < 3; step++) await page.keyboard.press('Tab');
+  const viewAll = page.getByRole('button', { name: 'View all matching companies' });
+  assert(await viewAll.evaluate((element) => document.activeElement === element), 'Tab cannot reach View all');
+  await viewAll.press('Enter');
   await desktop.count('Showing 1–20 of 33 companies');
+  assert((await desktop.cins()).slice(0, 5).join() === suggestedCins.join(), 'Suggestion order differs from full results');
   assert(await desktop.query.inputValue() === 'Manthan'
     && await desktop.query.evaluate((input) => input === document.activeElement
-      && input.selectionStart === input.value.length), 'Typing lost input focus or caret during transition');
+      && input.selectionStart === input.value.length), 'Submitting lost input focus or caret during transition');
   await page.screenshot({ path: 'output/playwright/v2-editorial-results.png' });
   await desktop.query.fill('x'.repeat(161));
   await page.getByText('Enter up to 160 characters.', { exact: true }).first().waitFor();
@@ -86,6 +104,7 @@ async (page) => {
   assert(await desktop.filterButton.isDisabled(), 'Punctuation enables filters');
 
   await desktop.query.fill('Kaveriya Trading Private Limited');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await desktop.count('6 companies');
   assert(await desktop.filterButton.isEnabled(), 'Valid search did not enable filters');
   const duplicates = desktop.records.filter({ has: page.getByRole('heading', { name: 'Kaveriya Trading Private Limited', exact: true }) });
@@ -128,9 +147,11 @@ async (page) => {
       element.dispatchEvent(new InputEvent('input', { bubbles: true }));
     }
   });
-  await desktop.count('3 companies');
+  await page.getByRole('option').nth(2).waitFor();
   page.off('request', trackTyping);
   assert(typed.join(',') === 'Manthan Argo', 'Typing issued requests for intermediate edits');
+  await desktop.query.press('Enter');
+  await desktop.count('3 companies');
   await page.getByText('Close name match', { exact: true }).first().waitFor();
 
   await desktop.filterButton.press('Enter');
@@ -187,6 +208,8 @@ async (page) => {
   assert(!await page.getByRole('heading', { name: 'Possible CIN matches' }).count(), 'Hidden exact CIN became a suggestion');
   await page.getByRole('button', { name: 'Clear search' }).click();
   await desktop.query.fill(cin.slice(0, -1));
+  await page.getByText('Possible CIN matches', { exact: true }).waitFor();
+  await desktop.query.press('Enter');
   await page.getByRole('heading', { name: 'Possible CIN matches' }).waitFor();
   assert((await desktop.cins()).includes(cin), 'Near CIN did not suggest the expected company');
   await desktop.query.fill('qzxv unrelated zz');
@@ -230,6 +253,7 @@ async (page) => {
       await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
       await sample.waitFor();
       await mobile.query.fill('Kaveriya Trading Private Limited');
+      await mobilePage.getByRole('button', { name: 'Search', exact: true }).tap();
       await mobile.count('6 companies');
       assert(!await mobile.records.locator('details, summary').count(), 'Mobile cards still have a disclosure');
       await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
@@ -246,7 +270,20 @@ async (page) => {
       await mobilePage.getByRole('button', { name: 'Remove State: Maharashtra filter' }).tap();
       await mobile.count('6 companies');
       await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
+      await mobile.query.fill('Everline Fods');
+      const option = mobilePage.getByRole('option');
+      await option.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor();
+      assert(await sample.isVisible() && await option.getByText('West Bengal').isVisible()
+        && await option.getByText('Active', { exact: true }).isVisible(), 'Mobile suggestion is missing company details');
+      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px suggestions overflow');
+      await mobilePage.screenshot({ path: 'output/playwright/v2-autocomplete-' + width + '.png', fullPage: true });
+      await option.tap();
+      await mobilePage.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
+      assert(await mobile.query.inputValue() === 'U91543WB1991PTC100411', 'Tap did not submit the selected company CIN');
+      await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
       await mobile.query.fill('xmantha');
+      await mobilePage.locator('#suggestion-message').filter({ hasText: /^No company suggestions\./ }).waitFor();
+      await mobilePage.getByRole('button', { name: 'Search', exact: true }).tap();
       await mobilePage.getByRole('button', { name: /Search for/ }).tap();
       await mobile.count('Showing 1–20 of 33 companies');
       await mobilePage.getByRole('button', { name: 'Next page' }).tap();
@@ -297,15 +334,20 @@ async (page) => {
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
   await page.getByText('Searching companies…', { exact: true }).first().waitFor();
   await desktop.query.fill('Everline Fods');
-  await page.getByText(/Former name match:.*close spelling/).first().waitFor();
+  await page.getByRole('option').getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor();
   await page.evaluate(() => dispatchEvent(new Event('release-old-response')));
   await page.locator('html[data-old-response="released"]').waitFor({ state: 'attached' });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert(await page.getByText(/Former name match:.*close spelling/).first().isVisible(), 'Old response overwrote the current results');
+  assert(await page.getByRole('option').getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).isVisible(),
+    'Old response overwrote the current suggestions');
+  await desktop.query.press('ArrowDown');
+  await desktop.query.press('Enter');
+  await page.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
 
   await page.reload();
   await desktop.ready();
   await desktop.query.fill('Manthan');
+  await desktop.query.press('Enter');
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
   await page.evaluate(() => dispatchEvent(new Event('release-old-response')));
   await desktop.count('Showing 1–20 of 33 companies');

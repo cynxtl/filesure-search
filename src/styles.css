@@ -179,6 +179,15 @@ h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045e
 
 label { display: block; font-size: 14px; font-weight: 600; margin-block-end: 6px; }
 
+.search-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.search-controls .search-submit {
+  padding-inline: clamp(10px, 2vw, 20px);
+  background: var(--accent);
+  color: var(--paper);
+}
+.search-controls .search-submit:enabled:hover { background: var(--ink); }
+.search-controls .search-submit:disabled { background: var(--accent-surface); color: var(--muted); opacity: 1; }
+
 .search-field {
   display: flex;
   align-items: center;
@@ -230,6 +239,42 @@ label { display: block; font-size: 14px; font-weight: 600; margin-block-end: 6px
 .search-field input::placeholder { color: var(--muted); opacity: 1; }
 .search-field input::-webkit-search-cancel-button { appearance: none; }
 .query-note { font-size: 14px; color: var(--muted); margin-block-start: 7px; }
+
+.suggestions {
+  margin-block-start: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.suggestion-list { list-style: none; margin: 0; padding: 0; }
+.suggestion-list [role="option"] {
+  min-height: 52px;
+  padding: 8px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.suggestion-list [role="option"] + [role="option"] { border-block-start: 1px solid var(--line); }
+.suggestion-list [aria-selected="true"] {
+  background: var(--accent-surface);
+  box-shadow: inset 3px 0 var(--accent);
+}
+@media (hover: hover) {
+  .suggestion-list [role="option"]:hover { background: var(--accent-surface); }
+}
+
+.suggestion-name { display: block; font-size: 15px; }
+.suggestion-details { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--muted); font-size: 13px; }
+.suggestion-details > span { min-width: 0; }
+.suggestion-cin { font-variant-numeric: tabular-nums; }
+.suggestion-former { display: block; color: var(--accent); font-size: 13px; margin-block-start: 2px; }
+.suggestion-message { padding: 9px 12px; color: var(--muted); font-size: 14px; }
+.suggestion-view-all.quiet-button {
+  width: 100%;
+  border-radius: 0 0 8px 8px;
+  border-block-start-color: var(--line);
+  text-align: start;
+}
 
 
 .quiet-button, .button {
@@ -396,6 +441,7 @@ button:disabled { opacity: .65; cursor: default; }
   .landing-title { font-size: clamp(42px, 4.2vw, 54px); }
   .intro { margin-block: 19px 24px; }
   .landing-examples { margin-block-start: 17px; }
+  .landing-comparison { align-self: start; }
   .landing-comparison h3 { font-size: 16px; }
   .comparison-list dd { font-size: 14px; }
 }
