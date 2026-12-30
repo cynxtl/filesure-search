@@ -442,12 +442,19 @@ html:has(.filter-sheet[open]) { overflow: hidden; }
 #apply-filters { background: var(--accent); color: var(--paper); border-color: var(--accent); }
 #apply-filters:hover { background: var(--ink); }
 
-.facet-options { display: grid; column-gap: 12px; }
+.facet-options { display: grid; gap: 2px 8px; }
 .facet-options label {
-  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 7px; align-items: center;
-  margin: 0; min-height: 44px; font-weight: 500; cursor: pointer;
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center;
+  margin: 0; min-height: 44px; padding: 3px 7px; border-radius: 6px;
+  font-weight: 500; cursor: pointer;
 }
-.facet-options label:hover { background: var(--accent-surface); }
+@media (hover: hover) {
+  .facet-options label:hover { background-color: var(--canvas); }
+}
+.facet-options label:has(input:checked) { background-color: var(--accent-surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .facet-options label { transition: background-color 120ms ease-out; }
+}
 .facet-options input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .facet-name { overflow-wrap: break-word; }
 .facet-count { color: var(--muted); font-variant-numeric: tabular-nums; }
