@@ -14,6 +14,22 @@ async (page) => {
     cins: () => target.locator('#records .company-cin').allTextContents(),
     count: (text) => target.getByText(text, { exact: true }).first().waitFor(),
   });
+  const landingLayout = (target) => target.evaluate(() =>
+    ['.landing-title', '.search-field', '#landing-examples', '#landing-comparison'].map((selector) => {
+      const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+      return [x + window.scrollX, y + window.scrollY, width, height];
+    }));
+
+  async function checkDropdown(target, baseline) {
+    const [field, dropdown, button] = await target.evaluate(() =>
+      ['.search-field', '#company-suggestions', '#submit-search'].map((selector) =>
+        document.querySelector(selector).getBoundingClientRect().toJSON()));
+    const aligned = Math.abs(dropdown.left - field.left) < 1 && Math.abs(dropdown.width - field.width) < 1;
+    assert(aligned && dropdown.right < button.left, 'Dropdown does not match the input width');
+    assert(dropdown.top >= field.bottom && dropdown.top - field.bottom <= 8, 'Dropdown is not just below the input');
+    assert(JSON.stringify(await landingLayout(target)) === JSON.stringify(baseline), 'Opening suggestions shifted the landing layout');
+  }
+
   const errors = [];
   const watchFilters = (target) => target.on('request', (request) => {
     const url = new URL(request.url());
@@ -73,18 +89,21 @@ async (page) => {
     }
   });
 
+  const desktopLanding = await landingLayout(page);
   await desktop.query.pressSequentially('Manthan');
   const options = page.getByRole('option');
   await options.nth(4).waitFor();
   assert(await options.count() === 5 && await landingHeadline.isVisible() && await comparison.isVisible(),
     'Typing did not preserve the hero with exactly five suggestions');
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Typing opened full results');
+  await checkDropdown(page, desktopLanding);
   const suggestedCins = await options.locator('.suggestion-cin').allTextContents();
   await page.screenshot({ path: 'output/playwright/v2-autocomplete-desktop.png' });
   await desktop.query.press('ArrowDown');
   assert(await options.first().getAttribute('aria-selected') === 'true', 'Down arrow did not highlight a suggestion');
   await desktop.query.press('Escape');
   assert(!await options.first().isVisible() && await desktop.query.inputValue() === 'Manthan', 'Escape changed the query or left suggestions open');
+  assert(JSON.stringify(await landingLayout(page)) === JSON.stringify(desktopLanding), 'Closing suggestions shifted desktop layout');
   await desktop.query.press('ArrowDown');
   await options.first().waitFor();
   for (let step = 0; step < 3; step++) await page.keyboard.press('Tab');
@@ -270,9 +289,11 @@ async (page) => {
       await mobilePage.getByRole('button', { name: 'Remove State: Maharashtra filter' }).tap();
       await mobile.count('6 companies');
       await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
+      const mobileLanding = await landingLayout(mobilePage);
       await mobile.query.fill('Everline Fods');
       const option = mobilePage.getByRole('option');
       await option.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor();
+      await checkDropdown(mobilePage, mobileLanding);
       assert(await sample.isVisible() && await option.getByText('West Bengal').isVisible()
         && await option.getByText('Active', { exact: true }).isVisible(), 'Mobile suggestion is missing company details');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px suggestions overflow');

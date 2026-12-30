@@ -179,7 +179,12 @@ h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045e
 
 label { display: block; font-size: 14px; font-weight: 600; margin-block-end: 6px; }
 
-.search-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.search-controls {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
 .search-controls .search-submit {
   padding-inline: clamp(10px, 2vw, 20px);
   background: var(--accent);
@@ -241,7 +246,12 @@ label { display: block; font-size: 14px; font-weight: 600; margin-block-end: 6px
 .query-note { font-size: 14px; color: var(--muted); margin-block-start: 7px; }
 
 .suggestions {
-  margin-block-start: 6px;
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: calc(100% + 6px) 0 auto;
+  z-index: 1;
+  max-block-size: min(24rem, 55dvh);
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--paper);

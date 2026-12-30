@@ -35,13 +35,13 @@
                 <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
               </div>
               <button id="submit-search" class="button search-submit" type="submit" disabled>Search</button>
+              <div id="company-suggestions" class="suggestions" hidden>
+                <p id="suggestion-message" class="suggestion-message"></p>
+                <ul id="suggestion-list" class="suggestion-list" role="listbox" aria-label="Company suggestions" hidden></ul>
+                <button id="view-all-matches" class="quiet-button suggestion-view-all" type="submit" hidden>View all matching companies</button>
+              </div>
             </div>
             <p id="query-note" class="query-note" hidden></p>
-            <div id="company-suggestions" class="suggestions" hidden>
-              <p id="suggestion-message" class="suggestion-message"></p>
-              <ul id="suggestion-list" class="suggestion-list" role="listbox" aria-label="Company suggestions" hidden></ul>
-              <button id="view-all-matches" class="quiet-button suggestion-view-all" type="submit" hidden>View all matching companies</button>
-            </div>
             <p id="suggestion-announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
           </form>
 
