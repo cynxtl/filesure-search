@@ -51,7 +51,11 @@ async (page) => {
   await desktop.ready();
   assert(await desktop.filterButton.isDisabled() && await desktop.statusButton.isDisabled(), 'Blank filters are enabled');
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Blank search shows results');
-  assert((await desktop.query.getAttribute('placeholder')).includes('Name or full CIN'), 'Placeholder omits a supported input');
+  assert(await desktop.query.getAttribute('placeholder') === null
+    && await page.getByLabel('Company name or CIN', { exact: true }).count() === 1,
+    'Search has placeholder text or no accessible field label');
+  assert((await page.locator('#landing-examples button').allTextContents()).map((label) => label.trim()).join()
+    === 'Manthan Agro,Everline Foods', 'Unexpected example pills');
   const landingHeadline = page.getByRole('heading', { name: 'Find the right company. Not just the right name.' });
   const artwork = page.locator('#hero-art');
   await landingHeadline.waitFor();
@@ -73,7 +77,7 @@ async (page) => {
   assert(art.x >= heading.x + heading.width && field.y >= art.y + art.height, 'Desktop hero rows are misaligned');
   assert(await artwork.getAttribute('aria-hidden') === 'true', 'Decorative art is exposed to assistive technology');
   const beforeMotion = await landingLayout(page);
-  await page.screenshot({ path: 'output/playwright/v21-hero-desktop.png' });
+  await page.screenshot({ path: 'output/playwright/v21-final-hero-desktop.png' });
   await page.mouse.move(art.x + 10, art.y + 10);
   await page.waitForFunction(() => {
     const positions = [...document.querySelectorAll('.hero-layer')].map((layer) => getComputedStyle(layer).transform);
@@ -100,12 +104,10 @@ async (page) => {
     assert(await desktop.query.evaluate((input) => input === document.activeElement), 'Clearing did not keep search focus');
   }
 
-  await checkExample('Manthan Agro Private Limited', 'Manthan Agro Private Limited', () =>
+  await checkExample('Manthan Agro', 'Manthan Agro Private Limited', () =>
     desktop.records.getByRole('heading', { name: 'Manthan Agro Private Limited' }).first().waitFor());
-  await checkExample('Everline Foods Pvt Ltd', 'Everline Foods Pvt Ltd', () =>
+  await checkExample('Everline Foods', 'Everline Foods Pvt Ltd', () =>
     desktop.records.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor());
-  await checkExample('U98838TN2007PTC117673', 'U98838TN2007PTC117673', () =>
-    page.getByRole('heading', { name: 'Exact CIN match' }).waitFor());
   const desktopLanding = await landingLayout(page);
   await desktop.query.pressSequentially('Manthan');
   const options = page.getByRole('option');
@@ -328,8 +330,8 @@ async (page) => {
       const artBox = await mobileArt.boundingBox();
       const introBox = await mobilePage.locator('.intro').boundingBox();
       const buttonBox = await mobilePage.locator('#submit-search').boundingBox();
-      assert(artBox.y < searchBox.y && artBox.x >= introBox.x + introBox.width - 1,
-        width + 'px illustration is not beside the description above search');
+      assert(artBox.y + artBox.height <= introBox.y + 1 && introBox.y + introBox.height < searchBox.y,
+        width + 'px illustration or description overlaps the search panel');
       assert(buttonBox.width === searchBox.width && buttonBox.y >= searchBox.y + searchBox.height,
         width + 'px Search button is not full width beneath the input');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth),
@@ -345,18 +347,20 @@ async (page) => {
         exampleRows: new Set([...document.querySelectorAll('#landing-examples button')]
           .map((button) => button.getBoundingClientRect().top)).size,
       }));
-      assert(mobileTypography.headlineLines.every((lines) => lines <= 2), width + 'px headline breaks awkwardly');
+      assert(mobileTypography.headlineLines.join() === '2,2', width + 'px headline wrapping changed');
       const heroTitleBox = await mobilePage.locator('.landing-title').boundingBox();
-      assert(artBox.x >= heroTitleBox.x + heroTitleBox.width - 1 && artBox.y < heroTitleBox.y + heroTitleBox.height,
-        width + 'px artwork is not beside the headline');
+      const center = (box) => box.y + box.height / 2;
+      assert(artBox.x >= heroTitleBox.x + heroTitleBox.width - 1 && Math.abs(center(artBox) - center(heroTitleBox)) < 1,
+        width + 'px artwork is not centred beside the headline');
+      assert(artBox.width >= width * 0.28 * 1.4 && artBox.width <= width * 0.28 * 1.5,
+        width + 'px artwork size increase is outside 40–50%');
       assert(buttonBox.y + buttonBox.height < 520, width + 'px search controls are unnecessarily low');
       assert(mobileTypography.exampleRows === 1, width + 'px examples do not fit on one row');
-      await mobilePage.screenshot({ path: 'output/playwright/v21-hero-' + width + '.png', fullPage: true });
+      await mobilePage.screenshot({ path: 'output/playwright/v21-final-hero-' + width + '.png', fullPage: true });
       if (width === 320) {
         for (const [label, value] of [
           ['Manthan Agro', 'Manthan Agro Private Limited'],
           ['Everline Foods', 'Everline Foods Pvt Ltd'],
-          ['CIN', 'U98838TN2007PTC117673'],
         ]) {
           await mobilePage.getByRole('button', { name: label, exact: true }).tap();
           assert(await mobile.query.inputValue() === value, label + ' changed its actual query');
