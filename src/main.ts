@@ -8,8 +8,11 @@ import { classifyCompanyQuery } from './search.ts';
 const query = document.querySelector<HTMLInputElement>('#query')!;
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
+const landing = document.querySelectorAll<HTMLElement>('#landing-intro, #landing-examples, #landing-comparison');
+const compactTitle = document.querySelector<HTMLHeadingElement>('#search-title')!;
+const filterToolbar = document.querySelector<HTMLElement>('#search-filters')!;
 const controls = createFilterControls(() => searchChanged());
-const view = createRegistryView(clearFilters, goToPage, useSuggestion);
+const view = createRegistryView(clearFilters, goToPage, searchFor);
 const typingDelay = 150;
 const feedbackDelay = 180;
 let ready = false;
@@ -36,6 +39,10 @@ function searchChanged(delay = 0) {
   const hasTerms = classified.kind !== 'name' || classified.form.tokens.length > 0;
   const valid = Boolean(current) && !tooLong && hasTerms;
 
+  const isLanding = !current;
+  for (const element of landing) element.hidden = !isLanding;
+  compactTitle.hidden = isLanding;
+  filterToolbar.hidden = isLanding;
   clearQuery.hidden = !query.value;
   if (current && !valid) query.setAttribute('aria-invalid', 'true');
   else query.removeAttribute('aria-invalid');
@@ -105,8 +112,8 @@ function goToPage(page: number) {
   void runSearch(currentSearch(page), true);
 }
 
-function useSuggestion(spelling: string) {
-  query.value = spelling;
+function searchFor(value: string) {
+  query.value = value;
   query.focus();
   searchChanged();
 }
@@ -143,4 +150,7 @@ clearQuery.addEventListener('click', () => {
   query.focus();
   searchChanged();
 });
+for (const example of document.querySelectorAll<HTMLButtonElement>('[data-search-query]')) {
+  example.addEventListener('click', () => searchFor(example.dataset.searchQuery!));
+}
 void loadOptions();

@@ -6,12 +6,29 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Bodoni Moda";
+  src: url("./fonts/bodoni-moda-regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Bodoni Moda";
+  src: url("./fonts/bodoni-moda-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
 :root {
   font-family: "Instrument Sans", "Segoe UI", sans-serif;
   color: #152d2a;
   background: #f1f5f4;
   font-synthesis: none;
   --ink: #152d2a;
+  --headline-ink: #171e1d;
   --muted: #495e59;
   --paper: #fff;
   --canvas: #f1f5f4;
@@ -92,7 +109,73 @@ button { cursor: pointer; }
 
 main { padding-block: 21px 44px; }
 h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045em; line-height: 1.14; }
-.intro { color: var(--muted); max-width: 62ch; font-size: 15px; margin-block: 5px 15px; }
+.search-section { display: grid; gap: 22px; align-items: center; }
+.search-column { min-width: 0; }
+#search-title { margin-block-end: 14px; }
+
+.landing-title {
+  color: var(--headline-ink);
+  font-family: "Bodoni Moda", Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(36px, 8.6vw, 56px);
+  font-variation-settings: "opsz" 26;
+  letter-spacing: -.045em;
+  line-height: 1.08;
+}
+
+.landing-title span, .landing-title em { display: block; text-wrap: balance; }
+.landing-title em { font-style: italic; }
+.intro { color: var(--muted); max-width: 50ch; font-size: 16px; margin-block: 13px 19px; }
+
+.landing-examples { margin-block-start: 13px; }
+.landing-examples p { color: var(--muted); font-size: 13px; font-weight: 600; }
+.landing-examples ul, .comparison-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.landing-examples ul { display: flex; flex-wrap: wrap; column-gap: 16px; }
+.landing-examples li { min-width: 0; }
+.landing-examples button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--control-line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.landing-examples button:hover { text-decoration-color: currentColor; }
+
+.landing-comparison {
+  min-width: 0;
+  padding: clamp(12px, 3vw, 29px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--accent-surface);
+}
+
+.landing-comparison h2 { font-size: clamp(20px, 2vw, 23px); line-height: 1.2; letter-spacing: -.025em; }
+.comparison-list { margin-block: 15px; }
+.comparison-list li { padding-block: 11px; border-block-start: 1px solid var(--line); }
+.comparison-list li:last-child { border-block-end: 1px solid var(--line); }
+.comparison-list h3 { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.comparison-list dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 7px 8px;
+  margin-block-start: 6px;
+}
+.comparison-list dt { color: var(--muted); font-size: 12px; }
+.comparison-list dd { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.comparison-action { text-align: start; }
 
 label { display: block; font-size: 14px; font-weight: 600; margin-block-end: 6px; }
 
@@ -296,12 +379,25 @@ button:disabled { opacity: .65; cursor: default; }
   .shell { width: min(100% - 48px, 1064px); }
   .brand { min-height: 62px; }
   main { padding-block: 31px 56px; }
-  .intro { font-size: 16px; margin-block-end: 18px; }
   .filter-disclosures { grid-template-columns: repeat(2, 152px) minmax(0, 1fr); }
   .filter-panel { padding-inline: 12px; }
   #state-options, #status-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .record { grid-template-columns: minmax(0, 1fr) minmax(330px, 48%); gap: 0 18px; padding: 12px 16px; }
   .record-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); border: 0; padding: 0; }
+}
+
+@media (min-width: 820px) {
+  .search-section:has(.landing-comparison:not([hidden])) {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: clamp(28px, 5vw, 72px);
+    padding-block: clamp(38px, 5vw, 72px);
+  }
+
+  .landing-title { font-size: clamp(42px, 4.2vw, 54px); }
+  .intro { margin-block: 19px 24px; }
+  .landing-examples { margin-block-start: 17px; }
+  .landing-comparison h3 { font-size: 16px; }
+  .comparison-list dd { font-size: 14px; }
 }
 
 @media (forced-colors: active) {

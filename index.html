@@ -17,23 +17,58 @@
     </header>
 
     <main class="shell">
-      <section class="search-section" aria-labelledby="page-title">
-        <h1 id="page-title">Company search</h1>
-        <p class="intro">Find companies by name, former name, or CIN, even with a typo.</p>
-
-        <form id="search-form" class="search-form" role="search" aria-label="Company search">
-          <label for="query">Company name or CIN</label>
-          <div class="search-field">
-            <span class="search-icon" aria-hidden="true"></span>
-            <input id="query" type="search" placeholder="e.g. Manthan Agro or full CIN"
-              aria-describedby="query-note" autocomplete="off" autocapitalize="off" spellcheck="false">
-            <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
+      <div class="search-section">
+        <div class="search-column">
+          <div id="landing-intro">
+            <h1 class="landing-title"><span>Find the right company.</span> <em>Not just the right name.</em></h1>
+            <p class="intro">Search by company name, former name, or CIN, even with a typo.</p>
           </div>
-          <p id="query-note" class="query-note" hidden></p>
-        </form>
-      </section>
+          <h1 id="search-title" hidden>Company search</h1>
 
-      <section id="search-filters" class="filter-toolbar" aria-label="Search filters">
+          <form id="search-form" class="search-form" role="search" aria-label="Company search">
+            <label for="query">Company name or CIN</label>
+            <div class="search-field">
+              <span class="search-icon" aria-hidden="true"></span>
+              <input id="query" type="search" placeholder="e.g. Manthan Agro or full CIN"
+                aria-describedby="query-note" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
+            </div>
+            <p id="query-note" class="query-note" hidden></p>
+          </form>
+
+          <div id="landing-examples" class="landing-examples">
+            <p>Try a search</p>
+            <ul role="list">
+              <li><button type="button" data-search-query="Manthan Agro Private Limited">Manthan Agro Private Limited</button></li>
+              <li><button type="button" data-search-query="Everline Foods Pvt Ltd">Everline Foods Pvt Ltd</button></li>
+              <li><button type="button" data-search-query="U98838TN2007PTC117673">U98838TN2007PTC117673</button></li>
+            </ul>
+          </div>
+        </div>
+
+        <section id="landing-comparison" class="landing-comparison" aria-labelledby="comparison-title">
+          <h2 id="comparison-title">Same name, different companies</h2>
+          <ul class="comparison-list" role="list">
+            <li>
+              <h3>Yashodeep Agro Private Limited</h3>
+              <dl>
+                <div><dt>CIN</dt><dd>U20269DL1985PTC126715</dd></div>
+                <div><dt>Incorporated</dt><dd><time datetime="1985-12-15">15 Dec 1985</time></dd></div>
+              </dl>
+            </li>
+            <li>
+              <h3>Yashodeep Agro Private Limited</h3>
+              <dl>
+                <div><dt>CIN</dt><dd>U49764DL2015PTC170829</dd></div>
+                <div><dt>Incorporated</dt><dd><time datetime="2015-12-26">26 Dec 2015</time></dd></div>
+              </dl>
+            </li>
+          </ul>
+          <button class="button comparison-action" type="button" data-search-query="Yashodeep Agro Private Limited">Explore these companies</button>
+        </section>
+      </div>
+
+      <section id="search-filters" class="filter-toolbar" aria-label="Search filters" hidden>
         <div class="filter-disclosures">
           <button id="toggle-state" class="button filter-trigger" type="button" aria-controls="state-panel" aria-expanded="false" disabled>State</button>
           <fieldset id="state-panel" class="filter-panel" hidden disabled>

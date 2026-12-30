@@ -5,8 +5,8 @@ async (page) => {
   };
   const attach = (target) => ({
     query: target.getByRole('searchbox'),
-    filterButton: target.getByRole('button', { name: 'State', exact: true }),
-    statusButton: target.getByRole('button', { name: 'Status', exact: true }),
+    filterButton: target.locator('#toggle-state'),
+    statusButton: target.locator('#toggle-status'),
     ready: () => target.locator('#state-options input').first().waitFor({ state: 'attached' }),
     state: target.locator('#state-options label').filter({ hasText: /^Maharashtra/ }).locator('input'),
     status: target.locator('#status-options').getByRole('checkbox', { name: /^Active/ }),
@@ -33,6 +33,52 @@ async (page) => {
   assert(await desktop.filterButton.isDisabled() && await desktop.statusButton.isDisabled(), 'Blank filters are enabled');
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Blank search shows results');
   assert((await desktop.query.getAttribute('placeholder')).includes('Manthan Agro or full CIN'), 'Placeholder omits a supported input');
+  const landingHeadline = page.getByRole('heading', { name: 'Find the right company. Not just the right name.' });
+  const comparison = page.getByRole('region', { name: 'Same name, different companies' });
+  await landingHeadline.waitFor();
+  await comparison.waitFor();
+  assert(!await desktop.filterButton.isVisible(), 'Landing shows a filter toolbar');
+  await page.evaluate(() => document.fonts.ready);
+  const headlineStyles = await landingHeadline.evaluate((headline) => ({
+    family: getComputedStyle(headline).fontFamily,
+    weight: getComputedStyle(headline).fontWeight,
+    styles: [...headline.children].map((sentence) => getComputedStyle(sentence).fontStyle),
+    fonts: [...document.fonts].filter((font) => font.family === 'Bodoni Moda' && font.status === 'loaded').length,
+  }));
+  assert(headlineStyles.family.includes('Bodoni Moda') && headlineStyles.weight === '400'
+    && headlineStyles.styles.join(',') === 'normal,italic' && headlineStyles.fonts === 2, 'Bodoni headline faces did not load');
+  await page.screenshot({ path: 'output/playwright/v2-editorial-desktop.png' });
+
+  async function checkExample(buttonName, queryValue, result) {
+    await page.getByRole('button', { name: buttonName, exact: true }).press('Enter');
+    assert(await desktop.query.inputValue() === queryValue, 'Example did not populate the query');
+    assert(await desktop.query.evaluate((input) => input === document.activeElement), 'Example did not focus search');
+    assert(!await landingHeadline.isVisible() && !await comparison.isVisible(), 'Landing remains during search');
+    await result();
+    await page.getByRole('button', { name: 'Clear search' }).press('Enter');
+    await landingHeadline.waitFor();
+    assert(await desktop.query.evaluate((input) => input === document.activeElement), 'Clearing did not keep search focus');
+  }
+
+  await checkExample('Manthan Agro Private Limited', 'Manthan Agro Private Limited', () =>
+    desktop.records.getByRole('heading', { name: 'Manthan Agro Private Limited' }).first().waitFor());
+  await checkExample('Everline Foods Pvt Ltd', 'Everline Foods Pvt Ltd', () =>
+    desktop.records.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor());
+  await checkExample('U98838TN2007PTC117673', 'U98838TN2007PTC117673', () =>
+    page.getByRole('heading', { name: 'Exact CIN match' }).waitFor());
+  await checkExample('Explore these companies', 'Yashodeep Agro Private Limited', async () => {
+    for (const [cin, date] of [['U20269DL1985PTC126715', '15 Dec 1985'], ['U49764DL2015PTC170829', '26 Dec 2015']]) {
+      const result = desktop.records.filter({ has: page.getByText(cin, { exact: true }) });
+      await result.getByText(date, { exact: true }).waitFor();
+    }
+  });
+
+  await desktop.query.pressSequentially('Manthan');
+  await desktop.count('Showing 1–20 of 33 companies');
+  assert(await desktop.query.inputValue() === 'Manthan'
+    && await desktop.query.evaluate((input) => input === document.activeElement
+      && input.selectionStart === input.value.length), 'Typing lost input focus or caret during transition');
+  await page.screenshot({ path: 'output/playwright/v2-editorial-results.png' });
   await desktop.query.fill('x'.repeat(161));
   await page.getByText('Enter up to 160 characters.', { exact: true }).first().waitFor();
   assert(await desktop.query.getAttribute('aria-invalid') === 'true' && await desktop.filterButton.isDisabled(), 'Long search is not invalid');
@@ -159,6 +205,30 @@ async (page) => {
       const mobile = attach(mobilePage);
       await mobile.ready();
       assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
+      const sample = mobilePage.getByRole('region', { name: 'Same name, different companies' });
+      const explore = sample.getByRole('button', { name: 'Explore these companies' });
+      await mobilePage.evaluate(() => document.fonts.ready);
+      const searchBox = await mobile.query.boundingBox();
+      const sampleBox = await sample.boundingBox();
+      assert(searchBox && sampleBox && searchBox.y + searchBox.height < sampleBox.y,
+        width + 'px comparison is not below search');
+      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth),
+        width + 'px landing overflows the viewport');
+      assert((await explore.boundingBox()).height >= 44, 'Explore target is too short');
+      for (const field of await sample.locator('dd').all()) {
+        const lines = await field.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element.querySelector('time') ?? element);
+          return range.getClientRects().length;
+        });
+        assert(lines === 1, width + 'px comparison wraps a CIN or date');
+      }
+      await mobilePage.screenshot({ path: 'output/playwright/v2-editorial-' + width + '.png', fullPage: true });
+      await explore.tap();
+      await mobile.records.getByText('U20269DL1985PTC126715', { exact: true }).waitFor();
+      assert(!await sample.isVisible(), 'Mobile comparison remains during search');
+      await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
+      await sample.waitFor();
       await mobile.query.fill('Kaveriya Trading Private Limited');
       await mobile.count('6 companies');
       assert(!await mobile.records.locator('details, summary').count(), 'Mobile cards still have a disclosure');
