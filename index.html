@@ -94,6 +94,7 @@
       </section>
 
       <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+      <p id="clipboard-status" class="visually-hidden" role="status" aria-atomic="true"></p>
       <section class="results-section" aria-labelledby="results-title" hidden>
         <div class="results-heading">
           <h2 id="results-title" tabindex="-1">Results</h2>
@@ -107,20 +108,61 @@
       </section>
     </main>
 
+    <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+      <symbol id="icon-building" viewBox="0 0 24 24">
+        <path d="M3 21h18M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M10 21v-4h4v4M9 7h1m4 0h1m-6 4h1m4 0h1"/>
+      </symbol>
+      <symbol id="icon-state" viewBox="0 0 24 24">
+        <path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.4"/>
+      </symbol>
+      <symbol id="icon-calendar" viewBox="0 0 24 24">
+        <rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v6m8-6v6M4 11h16"/>
+      </symbol>
+      <symbol id="icon-type" viewBox="0 0 24 24">
+        <rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 13h18m-11-1v2m4-2v2"/>
+      </symbol>
+      <symbol id="icon-capital" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>
+      </symbol>
+      <symbol id="icon-copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="12" height="12" rx="2"/><path d="M15 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>
+      </symbol>
+    </svg>
     <template id="record-template">
       <li class="record">
         <div class="record-identity">
-          <h3 class="company-name" tabindex="-1"></h3>
-          <p class="company-cin"></p>
+          <div class="record-heading">
+            <span class="record-symbol"><svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-building"/></svg></span>
+            <h3 class="company-name" tabindex="-1"></h3>
+            <p class="record-status"><span class="visually-hidden">Status: </span><span class="company-status"></span></p>
+          </div>
+          <div class="record-cin-row">
+            <p class="company-cin"></p>
+            <button class="quiet-button copy-cin" type="button">
+              <svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-copy"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
           <p class="company-former" hidden></p>
           <p class="match-note" hidden></p>
         </div>
         <dl class="record-facts">
-          <div><dt>State</dt><dd class="company-state"></dd></div>
-          <div><dt>Status</dt><dd><span class="company-status"></span></dd></div>
-          <div><dt>Incorporated</dt><dd><time></time></dd></div>
-          <div><dt>Company type</dt><dd class="company-type"></dd></div>
-          <div><dt>Paid-up capital</dt><dd class="company-capital"></dd></div>
+          <div>
+            <dt><svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-state"/></svg>State</dt>
+            <dd class="company-state"></dd>
+          </div>
+          <div>
+            <dt><svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-calendar"/></svg>Incorporated</dt>
+            <dd><time></time></dd>
+          </div>
+          <div>
+            <dt><svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-type"/></svg>Company type</dt>
+            <dd class="company-type"></dd>
+          </div>
+          <div>
+            <dt><svg class="line-icon" aria-hidden="true" focusable="false"><use href="#icon-capital"/></svg>Paid-up capital</dt>
+            <dd class="company-capital"></dd>
+          </div>
         </dl>
       </li>
     </template>

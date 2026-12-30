@@ -151,12 +151,42 @@ async (page) => {
   await first.getByText('Paid-up capital').waitFor();
   await first.getByText('Private limited', { exact: true }).waitFor();
   assert(!await first.locator('.company-former').isVisible(), 'Card without a former name reserves space for it');
+  const registrationLayout = (card) => card.evaluate((element) => {
+    const facts = element.querySelector('.record-facts');
+    const status = element.querySelector('.record-status').getBoundingClientRect();
+    const name = element.querySelector('.company-name').getBoundingClientRect();
+    return {
+      facts: facts.children.length,
+      columns: new Set([...facts.children].map((fact) => fact.getBoundingClientRect().left)).size,
+      divider: getComputedStyle(facts).borderTopStyle,
+      statusOnRight: status.left >= name.right - 1,
+    };
+  });
+  const desktopCard = await registrationLayout(first);
+  assert(desktopCard.facts === 4 && desktopCard.columns === 4 && desktopCard.divider === 'solid'
+    && desktopCard.statusOnRight, 'Desktop card hierarchy or registration columns are incorrect');
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+  const copyFirst = first.getByRole('button', { name: 'Copy CIN ' + cin });
+  await copyFirst.press('Enter');
+  await copyFirst.getByText('Copied', { exact: true }).waitFor();
+  await page.getByRole('status').filter({ hasText: /^CIN copied\.$/ }).waitFor();
+  assert(await page.evaluate(() => navigator.clipboard.readText()) === cin, 'Desktop copied the wrong CIN');
+
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('Clipboard denied', 'NotAllowedError'));
+  });
+  await copyFirst.click();
+  await copyFirst.getByText('Failed', { exact: true }).waitFor();
+  await page.getByRole('status').filter({ hasText: /^Could not copy the CIN/ }).waitFor();
+  await page.evaluate(() => { delete navigator.clipboard.writeText; });
+  await page.mouse.move(0, 0);
   const normalBorder = await first.evaluate((element) => getComputedStyle(element).borderTopColor);
   await first.hover();
   assert(await first.evaluate((element) => getComputedStyle(element).borderTopColor) !== normalBorder, 'Desktop card hover is missing');
   await desktop.records.getByText('Former name: Rangoliya Steels Pvt Ltd', { exact: true }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: 'output/playwright/v2-review-desktop.png' });
+  await page.screenshot({ path: 'output/playwright/v2-result-cards-desktop.png' });
 
   await desktop.filterButton.click();
   await desktop.state.check();
@@ -234,7 +264,7 @@ async (page) => {
   const formerMatch = desktop.records.filter({ has: page.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }) });
   await formerMatch.first().waitFor();
   assert(await formerMatch.first().getByText(/Everline Foods Pvt Ltd/).count() === 1, 'Former name is repeated');
-  assert(await formerMatch.first().locator('.company-cin + .company-former').isVisible(), 'Former name is not directly below the CIN');
+  assert(await formerMatch.first().locator('.record-cin-row + .company-former').isVisible(), 'Former name is not directly below the CIN');
   await desktop.query.fill(cin);
   await page.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
   await desktop.filterButton.click();
@@ -347,9 +377,9 @@ async (page) => {
       await mobile.count('3 companies');
       await mobile.query.fill('Everline Fods');
       await mobilePage.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }).waitFor();
-      assert(await mobile.records.locator('.company-cin + .company-former').first().isVisible(), 'Former name is not directly below the mobile CIN');
+      assert(await mobile.records.locator('.record-cin-row + .company-former').first().isVisible(), 'Former name is not directly below the mobile CIN');
       await mobilePage.evaluate(() => window.scrollTo(0, 0));
-      await mobilePage.screenshot({ path: 'output/playwright/v2-simplified-' + width + '.png' });
+      await mobilePage.screenshot({ path: 'output/playwright/v2-result-cards-' + width + '.png' });
       await mobile.query.fill(cin);
       await mobilePage.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
       await mobile.query.fill(cin.slice(0, -1));
@@ -359,6 +389,24 @@ async (page) => {
       assert((await mobile.cins()).includes('U21285UP1992PTC156855'), 'Long-name card lost part of its CIN');
       assert(await mobile.records.first().evaluate((card) => card.scrollWidth <= card.clientWidth),
         width + 'px longest registered name overflows its card');
+      const longCard = mobile.records.first();
+      const mobileCard = await registrationLayout(longCard);
+      assert(mobileCard.facts === 4 && mobileCard.columns === 2 && mobileCard.divider === 'solid',
+        width + 'px card does not use two registration columns');
+      if (width === 320) {
+        await mobileContext.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+        const copy = longCard.getByRole('button', { name: 'Copy CIN U21285UP1992PTC156855' });
+        await copy.tap();
+        await copy.getByText('Copied', { exact: true }).waitFor();
+        assert(await mobilePage.evaluate(() => navigator.clipboard.readText()) === 'U21285UP1992PTC156855',
+          'Mobile copied the wrong CIN');
+        assert(await longCard.locator('.company-cin').evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return range.getClientRects().length === 1;
+        }), 'The full CIN wraps at 320px after copying');
+        await mobilePage.screenshot({ path: 'output/playwright/v2-card-copy-320.png', fullPage: true });
+      }
       await mobile.query.fill('qzxv unrelated zz');
       await mobilePage.getByText('No companies match your search.', { exact: true }).first().waitFor();
       assert(errors.length === 0, 'Live browser flow logged errors: ' + errors.join('; '));

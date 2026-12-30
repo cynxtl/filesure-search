@@ -44,6 +44,7 @@ export function createRegistryView(
   const title = document.querySelector<HTMLHeadingElement>('#results-title')!;
   const count = document.querySelector<HTMLParagraphElement>('#result-count')!;
   const announcement = document.querySelector<HTMLParagraphElement>('#announcement')!;
+  const clipboardStatus = document.querySelector<HTMLParagraphElement>('#clipboard-status')!;
   const notice = document.querySelector<HTMLDivElement>('#filter-notice')!;
   const message = document.querySelector<HTMLDivElement>('#result-message')!;
   const feedback = document.querySelector<HTMLDivElement>('#request-feedback')!;
@@ -96,6 +97,25 @@ export function createRegistryView(
     const fragment = template.content.cloneNode(true) as DocumentFragment;
     fragment.querySelector('.company-name')!.textContent = company.name;
     fragment.querySelector('.company-cin')!.textContent = company.cin;
+    const copy = fragment.querySelector<HTMLButtonElement>('.copy-cin')!;
+    const copyLabel = copy.querySelector('span')!;
+    copy.setAttribute('aria-label', 'Copy CIN ' + company.cin);
+    let resetCopy: number | undefined;
+    copy.addEventListener('click', async () => {
+      window.clearTimeout(resetCopy);
+      clipboardStatus.textContent = '';
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(company.cin);
+        copied = true;
+      } catch {
+        // The visible CIN remains selectable if clipboard access is unavailable.
+      }
+      if (!copy.isConnected) return;
+      copyLabel.textContent = copied ? 'Copied' : 'Failed';
+      clipboardStatus.textContent = copied ? 'CIN copied.' : 'Could not copy the CIN. Select the CIN to copy it manually.';
+      resetCopy = window.setTimeout(() => { copyLabel.textContent = 'Copy'; }, 2500);
+    });
     fragment.querySelector('.company-state')!.textContent = company.state;
     const status = fragment.querySelector<HTMLElement>('.company-status')!;
     status.dataset.status = company.status;
