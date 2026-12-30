@@ -41,11 +41,11 @@ async (page) => {
   await page.evaluate(() => document.fonts.ready);
   const headlineStyles = await landingHeadline.evaluate((headline) => ({
     family: getComputedStyle(headline).fontFamily,
-    weight: getComputedStyle(headline).fontWeight,
+    weights: [...headline.children].map((sentence) => getComputedStyle(sentence).fontWeight),
     styles: [...headline.children].map((sentence) => getComputedStyle(sentence).fontStyle),
     fonts: [...document.fonts].filter((font) => font.family === 'Bodoni Moda' && font.status === 'loaded').length,
   }));
-  assert(headlineStyles.family.includes('Bodoni Moda') && headlineStyles.weight === '400'
+  assert(headlineStyles.family.includes('Bodoni Moda') && headlineStyles.weights.join(',') === '600,600'
     && headlineStyles.styles.join(',') === 'normal,italic' && headlineStyles.fonts === 2, 'Bodoni headline faces did not load');
   await page.screenshot({ path: 'output/playwright/v2-editorial-desktop.png' });
 

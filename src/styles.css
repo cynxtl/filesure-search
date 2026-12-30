@@ -8,9 +8,9 @@
 
 @font-face {
   font-family: "Bodoni Moda";
-  src: url("./fonts/bodoni-moda-regular.woff2") format("woff2");
+  src: url("./fonts/bodoni-moda-semibold.woff2") format("woff2");
   font-style: normal;
-  font-weight: 400;
+  font-weight: 600;
   font-display: swap;
 }
 
@@ -18,7 +18,7 @@
   font-family: "Bodoni Moda";
   src: url("./fonts/bodoni-moda-italic.woff2") format("woff2");
   font-style: italic;
-  font-weight: 400;
+  font-weight: 600;
   font-display: swap;
 }
 
@@ -116,7 +116,7 @@ h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045e
 .landing-title {
   color: var(--headline-ink);
   font-family: "Bodoni Moda", Georgia, serif;
-  font-weight: 400;
+  font-weight: 600;
   font-size: clamp(36px, 8.6vw, 56px);
   font-variation-settings: "opsz" 26;
   letter-spacing: -.045em;
