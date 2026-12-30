@@ -19,9 +19,15 @@
     <main class="shell">
       <div class="search-section">
         <div class="search-column">
-          <div id="landing-intro">
+          <div id="landing-intro" class="landing-intro">
             <h1 class="landing-title"><span>Find the right company.</span> <em>Not just the right name.</em></h1>
             <p class="intro">Search by company name, former name, or CIN, even with a typo.</p>
+            <div id="hero-art" class="hero-art" aria-hidden="true">
+              <div class="hero-layer hero-disc"></div>
+              <img class="hero-layer hero-building" src="/src/images/office-building.webp" alt="" fetchpriority="high">
+              <div class="hero-layer hero-greenery"><span></span><span></span><span></span></div>
+              <div class="hero-layer hero-magnifier"></div>
+            </div>
           </div>
           <h1 id="search-title" hidden>Company search</h1>
 
@@ -50,11 +56,11 @@
             <ul role="list">
               <li><button type="button" data-search-query="Manthan Agro Private Limited">
                 <span class="desktop-example">Manthan Agro Private Limited</span>
-                <span class="mobile-hero-label">Manthan Agro</span>
+                <span class="mobile-hero-label">Manthan</span>
               </button></li>
               <li><button type="button" data-search-query="Everline Foods Pvt Ltd">
                 <span class="desktop-example">Everline Foods Pvt Ltd</span>
-                <span class="mobile-hero-label">Everline Foods</span>
+                <span class="mobile-hero-label">Everline</span>
               </button></li>
               <li><button type="button" data-search-query="U98838TN2007PTC117673">
                 <span class="desktop-example">U98838TN2007PTC117673</span>
@@ -63,28 +69,6 @@
             </ul>
           </div>
         </div>
-
-        <section id="landing-comparison" class="landing-comparison" aria-labelledby="comparison-title">
-          <h2 id="comparison-title">Same name, different companies</h2>
-          <h3 class="mobile-hero-label comparison-name">Yashodeep Agro Private Limited</h3>
-          <ul class="comparison-list" role="list">
-            <li>
-              <h3>Yashodeep Agro Private Limited</h3>
-              <dl>
-                <div><dt>CIN</dt><dd>U20269DL1985PTC126715</dd></div>
-                <div><dt>Incorporated</dt><dd><time datetime="1985-12-15">15 Dec 1985</time></dd></div>
-              </dl>
-            </li>
-            <li>
-              <h3>Yashodeep Agro Private Limited</h3>
-              <dl>
-                <div><dt>CIN</dt><dd>U49764DL2015PTC170829</dd></div>
-                <div><dt>Incorporated</dt><dd><time datetime="2015-12-26">26 Dec 2015</time></dd></div>
-              </dl>
-            </li>
-          </ul>
-          <button class="button comparison-action" type="button" data-search-query="Yashodeep Agro Private Limited">Explore these companies</button>
-        </section>
       </div>
 
       <section id="search-filters" class="filter-toolbar" aria-label="Search filters" hidden>

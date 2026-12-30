@@ -15,7 +15,7 @@ async (page) => {
     count: (text) => target.getByText(text, { exact: true }).first().waitFor(),
   });
   const landingLayout = (target) => target.evaluate(() =>
-    ['.landing-title', '.search-field', '#landing-examples', '#landing-comparison'].map((selector) => {
+    ['.landing-title', '.search-field', '#landing-examples', '#hero-art'].map((selector) => {
       const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
       return [x + window.scrollX, y + window.scrollY, width, height];
     }));
@@ -25,8 +25,10 @@ async (page) => {
       ['.search-field', '#company-suggestions', '#submit-search'].map((selector) =>
         document.querySelector(selector).getBoundingClientRect().toJSON()));
     const aligned = Math.abs(dropdown.left - field.left) < 1 && Math.abs(dropdown.width - field.width) < 1;
-    assert(aligned && dropdown.right < button.left, 'Dropdown does not match the input width');
-    assert(dropdown.top >= field.bottom && dropdown.top - field.bottom <= 8, 'Dropdown is not just below the input');
+    const stacked = button.top >= field.bottom;
+    assert(aligned && (stacked || dropdown.right < button.left), 'Dropdown does not match the input width');
+    const anchor = stacked ? button : field;
+    assert(dropdown.top >= anchor.bottom && dropdown.top - anchor.bottom <= 8, 'Dropdown is not below the active controls');
     assert(JSON.stringify(await landingLayout(target)) === JSON.stringify(baseline), 'Opening suggestions shifted the landing layout');
   }
 
@@ -50,9 +52,9 @@ async (page) => {
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Blank search shows results');
   assert((await desktop.query.getAttribute('placeholder')).includes('Name or full CIN'), 'Placeholder omits a supported input');
   const landingHeadline = page.getByRole('heading', { name: 'Find the right company. Not just the right name.' });
-  const comparison = page.getByRole('region', { name: 'Same name, different companies' });
+  const artwork = page.locator('#hero-art');
   await landingHeadline.waitFor();
-  await comparison.waitFor();
+  await artwork.waitFor();
   assert(!await desktop.filterButton.isVisible(), 'Landing shows a filter toolbar');
   await page.evaluate(() => document.fonts.ready);
   const headlineStyles = await landingHeadline.evaluate((headline) => ({
@@ -63,13 +65,34 @@ async (page) => {
   }));
   assert(headlineStyles.family.includes('Bodoni Moda') && headlineStyles.weights.join(',') === '600,600'
     && headlineStyles.styles.join(',') === 'normal,italic' && headlineStyles.fonts === 2, 'Bodoni headline faces did not load');
-  await page.screenshot({ path: 'output/playwright/v2-editorial-desktop.png' });
+  await artwork.locator('img').evaluate((image) => image.decode());
+  const art = await artwork.boundingBox();
+  const heading = await landingHeadline.boundingBox();
+  const field = await page.locator('.search-field').boundingBox();
+  assert(art.x >= heading.x + heading.width && field.y >= art.y + art.height, 'Desktop hero rows are misaligned');
+  assert(await artwork.getAttribute('aria-hidden') === 'true', 'Decorative art is exposed to assistive technology');
+  const beforeMotion = await landingLayout(page);
+  await page.screenshot({ path: 'output/playwright/v2-architecture-hero-desktop.png' });
+  await page.mouse.move(art.x + 10, art.y + 10);
+  await page.waitForFunction(() => {
+    const positions = [...document.querySelectorAll('.hero-layer')].map((layer) => getComputedStyle(layer).transform);
+    return new Set(positions).size === 4;
+  });
+  assert(JSON.stringify(await landingLayout(page)) === JSON.stringify(beforeMotion), 'Pointer motion shifted the hero');
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => !document.querySelector('#hero-art').style.getPropertyValue('--pointer-x'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(art.x + 10, art.y + 10);
+  assert(await artwork.locator('.hero-layer').evaluateAll((layers) =>
+    layers.every((layer) => getComputedStyle(layer).transform === 'none')), 'Reduced motion still moves artwork');
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   async function checkExample(buttonName, queryValue, result) {
     await page.getByRole('button', { name: buttonName, exact: true }).press('Enter');
     assert(await desktop.query.inputValue() === queryValue, 'Example did not populate the query');
     assert(await desktop.query.evaluate((input) => input === document.activeElement), 'Example did not focus search');
-    assert(!await landingHeadline.isVisible() && !await comparison.isVisible(), 'Landing remains during search');
+    assert(!await landingHeadline.isVisible() && !await artwork.isVisible(), 'Landing remains during search');
     await result();
     await page.getByRole('button', { name: 'Clear search' }).press('Enter');
     await landingHeadline.waitFor();
@@ -82,18 +105,11 @@ async (page) => {
     desktop.records.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor());
   await checkExample('U98838TN2007PTC117673', 'U98838TN2007PTC117673', () =>
     page.getByRole('heading', { name: 'Exact CIN match' }).waitFor());
-  await checkExample('Explore these companies', 'Yashodeep Agro Private Limited', async () => {
-    for (const [cin, date] of [['U20269DL1985PTC126715', '15 Dec 1985'], ['U49764DL2015PTC170829', '26 Dec 2015']]) {
-      const result = desktop.records.filter({ has: page.getByText(cin, { exact: true }) });
-      await result.getByText(date, { exact: true }).waitFor();
-    }
-  });
-
   const desktopLanding = await landingLayout(page);
   await desktop.query.pressSequentially('Manthan');
   const options = page.getByRole('option');
   await options.nth(4).waitFor();
-  assert(await options.count() === 5 && await landingHeadline.isVisible() && await comparison.isVisible(),
+  assert(await options.count() === 5 && await landingHeadline.isVisible() && await artwork.isVisible(),
     'Typing did not preserve the hero with exactly five suggestions');
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Typing opened full results');
   await checkDropdown(page, desktopLanding);
@@ -247,24 +263,21 @@ async (page) => {
       const mobile = attach(mobilePage);
       await mobile.ready();
       assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
-      const sample = mobilePage.getByRole('region', { name: 'Same name, different companies' });
-      const explore = sample.getByRole('button', { name: 'Explore these companies' });
+      const mobileArt = mobilePage.locator('#hero-art');
+      await mobileArt.locator('img').evaluate((image) => image.decode());
       await mobilePage.evaluate(() => document.fonts.ready);
-      const searchBox = await mobile.query.boundingBox();
-      const sampleBox = await sample.boundingBox();
-      assert(searchBox && sampleBox && searchBox.y + searchBox.height < sampleBox.y,
-        width + 'px comparison is not below search');
+      const searchBox = await mobilePage.locator('.search-field').boundingBox();
+      const artBox = await mobileArt.boundingBox();
+      const introBox = await mobilePage.locator('.intro').boundingBox();
+      const buttonBox = await mobilePage.locator('#submit-search').boundingBox();
+      assert(artBox.y < searchBox.y && artBox.x >= introBox.x + introBox.width - 1,
+        width + 'px illustration is not beside the description above search');
+      assert(buttonBox.width === searchBox.width && buttonBox.y >= searchBox.y + searchBox.height,
+        width + 'px Search button is not full width beneath the input');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth),
         width + 'px landing overflows the viewport');
-      assert((await explore.boundingBox()).height >= 44, 'Explore target is too short');
-      for (const field of await sample.locator('dd').all()) {
-        const lines = await field.evaluate((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element.querySelector('time') ?? element);
-          return range.getClientRects().length;
-        });
-        assert(lines === 1, width + 'px comparison wraps a CIN or date');
-      }
+      assert(await mobileArt.locator('.hero-layer').evaluateAll((layers) =>
+        layers.every((layer) => getComputedStyle(layer).transform === 'none')), 'Mobile artwork is not static');
       const mobileTypography = await mobilePage.evaluate(() => ({
         headlineLines: [...document.querySelector('.landing-title').children].map((sentence) => {
           const range = document.createRange();
@@ -276,13 +289,11 @@ async (page) => {
       }));
       assert(mobileTypography.headlineLines.join(',') === '1,1', width + 'px headline does not fit in two lines');
       assert(mobileTypography.exampleRows === 1, width + 'px examples do not fit on one row');
-      assert(await sample.getByRole('heading', { name: 'Yashodeep Agro Private Limited' }).count() === 1,
-        'Mobile comparison repeats the shared name');
-      await mobilePage.screenshot({ path: 'output/playwright/mobile-refinement-' + width + '.png', fullPage: true });
+      await mobilePage.screenshot({ path: 'output/playwright/v2-architecture-hero-' + width + '.png', fullPage: true });
       if (width === 320) {
         for (const [label, value] of [
-          ['Manthan Agro', 'Manthan Agro Private Limited'],
-          ['Everline Foods', 'Everline Foods Pvt Ltd'],
+          ['Manthan', 'Manthan Agro Private Limited'],
+          ['Everline', 'Everline Foods Pvt Ltd'],
           ['Sample CIN', 'U98838TN2007PTC117673'],
         ]) {
           await mobilePage.getByRole('button', { name: label, exact: true }).tap();
@@ -291,11 +302,6 @@ async (page) => {
           await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
         }
       }
-      await explore.tap();
-      await mobile.records.getByText('U20269DL1985PTC126715', { exact: true }).waitFor();
-      assert(!await sample.isVisible(), 'Mobile comparison remains during search');
-      await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
-      await sample.waitFor();
       await mobile.query.fill('Kaveriya Trading Private Limited');
       await mobilePage.getByRole('button', { name: 'Search', exact: true }).tap();
       await mobile.count('6 companies');
@@ -319,7 +325,7 @@ async (page) => {
       const option = mobilePage.getByRole('option');
       await option.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor();
       await checkDropdown(mobilePage, mobileLanding);
-      assert(await sample.isVisible() && await option.getByText('West Bengal').isVisible()
+      assert(await mobileArt.isVisible() && await option.getByText('West Bengal').isVisible()
         && await option.getByText('Active', { exact: true }).isVisible(), 'Mobile suggestion is missing company details');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px suggestions overflow');
       await mobilePage.screenshot({ path: 'output/playwright/v2-autocomplete-' + width + '.png', fullPage: true });

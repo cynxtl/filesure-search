@@ -1,5 +1,6 @@
 import './styles.css';
 import { createAutocomplete } from './autocomplete.ts';
+import { enableHeroParallax } from './hero-parallax.ts';
 import type { FilterKey } from './filters.ts';
 import { createFilterControls, visibleFilters } from './filter-controls.ts';
 import { createRegistryView } from './registry-view.ts';
@@ -13,7 +14,7 @@ const autocomplete = createAutocomplete(form, query, (value, signal) =>
   fetchPage(new URLSearchParams({ q: value, page: '1' }), signal), searchFor);
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
-const landing = document.querySelectorAll<HTMLElement>('#landing-intro, #landing-examples, #landing-comparison');
+const landing = document.querySelectorAll<HTMLElement>('#landing-intro, #landing-examples');
 const compactTitle = document.querySelector<HTMLHeadingElement>('#search-title')!;
 const filterToolbar = document.querySelector<HTMLElement>('#search-filters')!;
 const controls = createFilterControls(() => searchChanged());
@@ -165,4 +166,5 @@ clearQuery.addEventListener('click', () => {
 for (const example of document.querySelectorAll<HTMLButtonElement>('[data-search-query]')) {
   example.addEventListener('click', () => searchFor(example.dataset.searchQuery!));
 }
+enableHeroParallax(document.querySelector<HTMLElement>('#hero-art')!);
 void loadOptions();
