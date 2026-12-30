@@ -1,14 +1,13 @@
 import './styles.css';
-import { categoryKeys, selections, type FilterKey } from './filters.ts';
-import { createFilterControls } from './filter-controls.ts';
+import type { FilterKey } from './filters.ts';
+import { createFilterControls, visibleFilters } from './filter-controls.ts';
 import { createRegistryView } from './registry-view.ts';
-import type { SearchRequest, SearchResponse, SearchSort } from './search-api.ts';
+import type { SearchResponse } from './search-api.ts';
 import { classifyCompanyQuery } from './search.ts';
 
 const query = document.querySelector<HTMLInputElement>('#query')!;
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
-const sort = document.querySelector<HTMLSelectElement>('#sort')!;
 const controls = createFilterControls(() => searchChanged());
 const view = createRegistryView(clearFilters, goToPage, useSuggestion);
 const typingDelay = 150;
@@ -40,15 +39,11 @@ function searchChanged(delay = 0) {
   clearQuery.hidden = !query.value;
   if (current && !valid) query.setAttribute('aria-invalid', 'true');
   else query.removeAttribute('aria-invalid');
-  queryNote.textContent = tooLong ? 'Maximum ' + classified.maxLength + ' characters.'
+  queryNote.textContent = tooLong ? 'Enter up to ' + classified.maxLength + ' characters.'
     : current && !hasTerms ? 'Enter a company name or CIN.' : '';
   queryNote.hidden = !queryNote.textContent;
-  if (!current) {
-    controls.clear();
-    sort.value = 'relevance';
-  }
+  if (!current) controls.clear();
   controls.setEnabled(ready && valid);
-  sort.disabled = !ready || !valid;
   controls.updateFacets(undefined);
   if (!ready) return;
   if (tooLong) view.render(classified);
@@ -60,29 +55,24 @@ function searchChanged(delay = 0) {
   }
 }
 
-function currentSearch(page: number): SearchRequest {
+function currentSearch(page: number) {
   return {
     query: query.value.trim(),
     filters: controls.filters(),
-    sort: sort.value as SearchSort,
     page,
   };
 }
 
-async function runSearch(input: SearchRequest, navigating: boolean) {
+async function runSearch(input: ReturnType<typeof currentSearch>, navigating: boolean) {
   cancelSearch();
   view.clearFeedback();
   const active = document.activeElement;
   const controller = new AbortController();
   request = controller;
   const params = new URLSearchParams({ q: input.query, page: String(input.page) });
-  for (const key of categoryKeys) for (const value of selections(input.filters[key])) params.append(key, value);
-  if (input.sort && input.sort !== 'relevance') params.set('sort', input.sort);
-  const { incorporated, capital } = input.filters;
-  if (incorporated?.min !== undefined) params.set('incorporatedFrom', incorporated.min);
-  if (incorporated?.max !== undefined) params.set('incorporatedTo', incorporated.max);
-  if (capital?.min !== undefined) params.set('capitalMin', String(capital.min));
-  if (capital?.max !== undefined) params.set('capitalMax', String(capital.max));
+  for (const key of visibleFilters) {
+    for (const value of input.filters[key] ?? []) params.append(key, value);
+  }
 
   const loading = window.setTimeout(() => {
     if (request === controller) view.loading(navigating);
@@ -123,12 +113,12 @@ function useSuggestion(spelling: string) {
 
 function clearFilters(keys: FilterKey[]) {
   controls.clear(keys);
-  controls.focus();
+  controls.focus(keys[0]);
   searchChanged();
 }
 
 async function loadOptions() {
-  view.loading();
+  view.render({ kind: 'blank' });
   try {
     const { options } = await fetchPage(new URLSearchParams());
     if (!options) throw new Error('Search options missing.');
@@ -153,5 +143,4 @@ clearQuery.addEventListener('click', () => {
   query.focus();
   searchChanged();
 });
-sort.addEventListener('change', () => searchChanged());
 void loadOptions();

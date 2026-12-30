@@ -40,6 +40,7 @@ export function createRegistryView(
   onPage: (page: number) => void,
   onSuggestion: (spelling: string) => void,
 ) {
+  const section = document.querySelector<HTMLElement>('.results-section')!;
   const title = document.querySelector<HTMLHeadingElement>('#results-title')!;
   const count = document.querySelector<HTMLParagraphElement>('#result-count')!;
   const announcement = document.querySelector<HTMLParagraphElement>('#announcement')!;
@@ -78,6 +79,7 @@ export function createRegistryView(
 
   function reset() {
     window.clearTimeout(pendingAnnouncement);
+    section.hidden = false;
     clearFeedback();
     title.textContent = 'Results';
     count.hidden = true;
@@ -144,29 +146,24 @@ export function createRegistryView(
     count.hidden = false;
     if (totalPages <= 1) return;
 
-    const visible = new Set([1, totalPages]);
-    for (let number = Math.max(1, page - 1); number <= Math.min(totalPages, page + 1); number++) {
-      visible.add(number);
-    }
-    let previous = 0;
-    for (const number of [...visible].sort((left, right) => left - right)) {
-      if (number - previous > 1) {
-        const gap = document.createElement('span');
-        gap.className = 'page-gap';
-        gap.textContent = '…';
-        gap.setAttribute('aria-hidden', 'true');
-        pages.append(gap);
-      }
+    const makePageButton = (number: number, label: string, text: string) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'button page-button';
-      button.textContent = String(number);
-      button.setAttribute('aria-label', 'Page ' + number);
+      button.textContent = text;
+      button.setAttribute('aria-label', label);
+      button.disabled = number < 1 || number > totalPages;
       if (number === page) button.setAttribute('aria-current', 'page');
       else button.addEventListener('click', () => onPage(number));
-      pages.append(button);
-      previous = number;
+      return button;
+    };
+
+    pages.append(makePageButton(page - 1, 'Previous page', '‹'));
+    const firstPage = Math.max(1, Math.min(page - 1, totalPages - 2));
+    for (let number = firstPage; number <= Math.min(totalPages, firstPage + 2); number++) {
+      pages.append(makePageButton(number, 'Page ' + number, String(number)));
     }
+    pages.append(makePageButton(page + 1, 'Next page', '›'));
     pages.hidden = false;
   }
 
@@ -174,12 +171,12 @@ export function createRegistryView(
     reset();
 
     if (result.kind === 'blank') {
-      showMessage('Search for a company');
+      section.hidden = true;
       announce('Ready to search.');
       return;
     }
     if (result.kind === 'too-long') {
-      showMessage('Search is too long', `Enter up to ${result.maxLength} characters.`);
+      section.hidden = true;
       announce(`Shorten your search to ${result.maxLength} characters.`);
       return;
     }
@@ -256,6 +253,7 @@ export function createRegistryView(
     clearFeedback,
     focusResults() { title.focus(); },
     loading(navigating = false) {
+      section.hidden = false;
       const text = navigating ? 'Loading page…' : 'Searching companies…';
       records.setAttribute('aria-busy', 'true');
       message.hidden = true;
@@ -263,6 +261,7 @@ export function createRegistryView(
       announce(text);
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
+      section.hidden = false;
       records.removeAttribute('aria-busy');
       showMessage('Search is temporarily unavailable', undefined, feedback);
       const button = document.createElement('button');

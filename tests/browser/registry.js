@@ -5,7 +5,9 @@ async (page) => {
   };
   const attach = (target) => ({
     query: target.getByRole('searchbox'),
-    filterButton: target.getByRole('button', { name: 'Filters', exact: true }),
+    filterButton: target.getByRole('button', { name: 'State', exact: true }),
+    statusButton: target.getByRole('button', { name: 'Status', exact: true }),
+    ready: () => target.locator('#state-options input').first().waitFor({ state: 'attached' }),
     state: target.locator('#state-options label').filter({ hasText: /^Maharashtra/ }).locator('input'),
     status: target.locator('#status-options').getByRole('checkbox', { name: /^Active/ }),
     records: target.locator('#records .record'),
@@ -13,16 +15,26 @@ async (page) => {
     count: (text) => target.getByText(text, { exact: true }).first().waitFor(),
   });
   const errors = [];
+  const watchFilters = (target) => target.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/search') {
+      const hidden = [...url.searchParams.keys()].filter((key) => !['q', 'page', 'state', 'status'].includes(key));
+      if (hidden.length) errors.push('Hidden filter sent: ' + hidden.join(', '));
+    }
+  });
+  watchFilters(page);
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
   const desktop = attach(page);
-  await page.getByText('Search for a company', { exact: true }).waitFor();
-  assert(await desktop.filterButton.isDisabled(), 'Blank filters are enabled');
+  await desktop.ready();
+  assert(await desktop.filterButton.isDisabled() && await desktop.statusButton.isDisabled(), 'Blank filters are enabled');
+  assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Blank search shows results');
+  assert((await desktop.query.getAttribute('placeholder')).includes('Manthan Agro or full CIN'), 'Placeholder omits a supported input');
   await desktop.query.fill('x'.repeat(161));
-  await page.getByText('Search is too long').waitFor();
+  await page.getByText('Enter up to 160 characters.', { exact: true }).first().waitFor();
   assert(await desktop.query.getAttribute('aria-invalid') === 'true' && await desktop.filterButton.isDisabled(), 'Long search is not invalid');
   await desktop.query.fill('...');
   assert(await desktop.filterButton.isDisabled(), 'Punctuation enables filters');
@@ -49,6 +61,8 @@ async (page) => {
   await desktop.filterButton.click();
   await desktop.state.check();
   await desktop.count('2 companies');
+  await desktop.statusButton.click();
+  assert(!await page.locator('#state-panel').isVisible(), 'Both filter groups are open');
   await desktop.status.check();
   await page.getByRole('button', { name: 'Clear status filter (2)' }).click();
   await desktop.count('2 companies');
@@ -73,14 +87,14 @@ async (page) => {
   assert(typed.join(',') === 'Manthan Argo', 'Typing issued requests for intermediate edits');
   await page.getByText('Close name match', { exact: true }).first().waitFor();
 
-  await desktop.filterButton.click();
-  await page.getByLabel('Maximum').fill('0');
-  await page.getByRole('button', { name: 'Apply ranges' }).click();
+  await desktop.filterButton.press('Enter');
+  await page.locator('#state-options').getByRole('checkbox', { name: /^Delhi/ }).check();
   await page.locator('#filter-notice').getByText('Your filters hide 3 matches.', { exact: true }).waitFor();
   await page.getByRole('status').filter({ hasText: /Your filters hide 3 matches\./ }).waitFor();
-  await page.getByRole('button', { name: /Remove Paid-up capital/ }).click();
+  await page.getByRole('button', { name: 'Remove State: Delhi filter' }).click();
   await desktop.count('3 companies');
-  await desktop.filterButton.click();
+  await desktop.filterButton.press('Escape');
+  assert(!await page.locator('#state-panel').isVisible(), 'Escape did not close the state filter');
 
   await desktop.query.fill('xmantha');
   await page.getByRole('button', { name: 'Search for “manthan”' }).click();
@@ -96,30 +110,21 @@ async (page) => {
   assert(await page.locator('#results-title').evaluate((element) => document.activeElement === element), 'Explicit navigation did not focus results');
   await page.getByRole('status').filter({ hasText: 'Showing 21–33 of 33 companies' }).waitFor();
 
-  await desktop.filterButton.click();
-  const publicType = page.locator('#type-options').getByRole('checkbox', { name: /^Public limited/ });
-  await page.locator('#type-options').getByText('3', { exact: true }).waitFor();
-  await page.screenshot({ path: 'output/playwright/v2-facets-desktop.png' });
-  await publicType.check();
-  await desktop.count('3 companies');
-  await page.locator('#type-options').getByText('30', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Remove Company type: Public limited filter' }).click();
+  await desktop.statusButton.click();
+  const statusCounts = page.locator('#status-options .facet-count');
+  assert((await statusCounts.allTextContents()).join() === '18,10,3,2', 'Facet counts only describe the current page');
+  await desktop.status.check();
+  await desktop.count('18 companies');
+  await page.locator('#status-options').getByRole('checkbox', { name: /^Amalgamated/ }).check();
+  await desktop.count('Showing 1–20 of 28 companies');
+  assert((await statusCounts.allTextContents()).join() === '18,10,3,2', 'Status facet is not self-excluding');
+  await page.getByRole('button', { name: 'Remove Status: Active filter' }).click();
+  await desktop.count('10 companies');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await desktop.count('Showing 1–20 of 33 companies');
-  await page.getByLabel('Sort by').selectOption('name-desc');
-  await desktop.count('Showing 1–20 of 33 companies');
-  const names = await desktop.records.locator('.company-name').allTextContents();
-  assert(names.every((name, i) => !i || names[i - 1].toLowerCase() >= name.toLowerCase()), 'Name order does not descend');
-  await page.getByLabel('Minimum').fill('20000000');
-  await page.getByLabel('Maximum').fill('10000000');
-  await page.getByRole('button', { name: 'Apply ranges' }).click();
-  await page.getByRole('alert').filter({ hasText: 'Maximum paid-up capital' }).waitFor();
-  await page.getByLabel('Maximum').fill('');
-  await page.getByRole('button', { name: 'Apply ranges' }).click();
-  await page.getByRole('button', { name: /Remove Paid-up capital/ }).waitFor();
-  await page.getByRole('button', { name: /Remove Paid-up capital/ }).click();
-  await desktop.count('Showing 1–20 of 33 companies');
-  await page.getByLabel('Sort by').selectOption('relevance');
-  await desktop.filterButton.click();
+  await desktop.statusButton.click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'output/playwright/v2-simplified-desktop.png' });
 
   await desktop.query.fill('Everline Foods Pvt Ltd');
   await page.getByText('Former name match: Everline Foods Pvt Ltd', { exact: true }).waitFor();
@@ -142,53 +147,64 @@ async (page) => {
   await page.getByText('No companies match your search.', { exact: true }).first().waitFor();
   assert(errors.length === 0, 'Live desktop flow logged browser errors: ' + errors.join('; '));
 
-  const mobileContext = await page.context().browser().newContext({
-    viewport: { width: 320, height: 850 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
-  });
-  try {
-    const mobilePage = await mobileContext.newPage();
-    mobilePage.on('pageerror', (error) => errors.push(error.message));
-    await mobilePage.goto(url);
-    const mobile = attach(mobilePage);
-    await mobilePage.getByText('Search for a company', { exact: true }).waitFor();
-    assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
-    await mobile.query.fill('Kaveriya Trading Private Limited');
-    await mobile.count('6 companies');
-    assert(!await mobile.records.locator('details, summary').count(), 'Mobile cards still have a disclosure');
-    await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
-    assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), '320px cards overflow the viewport');
-    await mobilePage.evaluate(() => window.scrollTo(0, 0));
-    await mobile.filterButton.tap();
-    assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), 'Open filters overflow 320px');
-    await mobile.state.check();
-    await mobile.status.check();
-    await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).tap();
-    await mobile.count('2 companies');
-    await mobilePage.getByRole('button', { name: 'Remove State: Maharashtra filter' }).tap();
-    await mobile.count('6 companies');
-    await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
-    await mobile.query.fill('xmantha');
-    await mobilePage.getByRole('button', { name: /Search for/ }).tap();
-    await mobile.count('Showing 1–20 of 33 companies');
-    await mobilePage.getByRole('button', { name: 'Page 2' }).tap();
-    await mobile.count('Showing 21–33 of 33 companies');
-    assert(await mobilePage.evaluate(() => innerWidth === 320 && document.documentElement.scrollWidth === 320), '320px pagination overflows');
-    await mobile.query.fill('Manthan Argo');
-    await mobile.count('3 companies');
-    await mobile.query.fill('Everline Fods');
-    await mobilePage.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }).waitFor();
-    assert(await mobile.records.locator('.company-cin + .company-former').first().isVisible(), 'Former name is not directly below the mobile CIN');
-    await mobilePage.evaluate(() => window.scrollTo(0, 0));
-    await mobilePage.screenshot({ path: 'output/playwright/v2-review-mobile.png' });
-    await mobile.query.fill(cin);
-    await mobilePage.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
-    await mobile.query.fill(cin.slice(0, -1));
-    await mobilePage.getByRole('heading', { name: 'Possible CIN matches' }).waitFor();
-    await mobile.query.fill('qzxv unrelated zz');
-    await mobilePage.getByText('No companies match your search.', { exact: true }).first().waitFor();
-    assert(errors.length === 0, 'Live browser flow logged errors: ' + errors.join('; '));
-  } finally {
-    await mobileContext.close();
+  for (const width of [320, 375, 390, 430]) {
+    const mobileContext = await page.context().browser().newContext({
+      viewport: { width, height: 850 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1,
+    });
+    try {
+      const mobilePage = await mobileContext.newPage();
+      watchFilters(mobilePage);
+      mobilePage.on('pageerror', (error) => errors.push(error.message));
+      await mobilePage.goto(url);
+      const mobile = attach(mobilePage);
+      await mobile.ready();
+      assert(await mobile.filterButton.isDisabled(), 'Blank mobile query enables filters');
+      await mobile.query.fill('Kaveriya Trading Private Limited');
+      await mobile.count('6 companies');
+      assert(!await mobile.records.locator('details, summary').count(), 'Mobile cards still have a disclosure');
+      await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
+      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px cards overflow the viewport');
+      await mobilePage.evaluate(() => window.scrollTo(0, 0));
+      await mobile.filterButton.tap();
+      if (width === 320) await mobilePage.screenshot({ path: 'output/playwright/v2-simplified-320-filters.png' });
+      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px open filters overflow the viewport');
+      await mobile.state.check();
+      await mobile.statusButton.tap();
+      await mobile.status.check();
+      await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).tap();
+      await mobile.count('2 companies');
+      await mobilePage.getByRole('button', { name: 'Remove State: Maharashtra filter' }).tap();
+      await mobile.count('6 companies');
+      await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
+      await mobile.query.fill('xmantha');
+      await mobilePage.getByRole('button', { name: /Search for/ }).tap();
+      await mobile.count('Showing 1–20 of 33 companies');
+      await mobilePage.getByRole('button', { name: 'Next page' }).tap();
+      await mobile.count('Showing 21–33 of 33 companies');
+      assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px pagination overflows');
+      await mobile.query.fill('Manthan Argo');
+      await mobile.count('3 companies');
+      await mobile.query.fill('Everline Fods');
+      await mobilePage.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }).waitFor();
+      assert(await mobile.records.locator('.company-cin + .company-former').first().isVisible(), 'Former name is not directly below the mobile CIN');
+      await mobilePage.evaluate(() => window.scrollTo(0, 0));
+      await mobilePage.screenshot({ path: 'output/playwright/v2-simplified-' + width + '.png' });
+      await mobile.query.fill(cin);
+      await mobilePage.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
+      await mobile.query.fill(cin.slice(0, -1));
+      await mobilePage.getByRole('heading', { name: 'Possible CIN matches' }).waitFor();
+      await mobile.query.fill('U21285UP1992PTC156855');
+      await mobilePage.getByRole('heading', { name: 'Orchidale Electricals (India) Private Limited', exact: true }).waitFor();
+      assert((await mobile.cins()).includes('U21285UP1992PTC156855'), 'Long-name card lost part of its CIN');
+      assert(await mobile.records.first().evaluate((card) => card.scrollWidth <= card.clientWidth),
+        width + 'px longest registered name overflows its card');
+      await mobile.query.fill('qzxv unrelated zz');
+      await mobilePage.getByText('No companies match your search.', { exact: true }).first().waitFor();
+      assert(errors.length === 0, 'Live browser flow logged errors: ' + errors.join('; '));
+    } finally {
+      await mobileContext.close();
+    }
+
   }
 
   // Keep a real response pending even after the browser's AbortController fires.
@@ -206,7 +222,7 @@ async (page) => {
     };
   });
   await page.reload();
-  await page.getByText('Search for a company', { exact: true }).waitFor();
+  await desktop.ready();
   await desktop.query.fill('Manthan');
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
   await page.getByText('Searching companies…', { exact: true }).first().waitFor();
@@ -218,7 +234,7 @@ async (page) => {
   assert(await page.getByText(/Former name match:.*close spelling/).first().isVisible(), 'Old response overwrote the current results');
 
   await page.reload();
-  await page.getByText('Search for a company', { exact: true }).waitFor();
+  await desktop.ready();
   await desktop.query.fill('Manthan');
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
   await page.evaluate(() => dispatchEvent(new Event('release-old-response')));
@@ -229,5 +245,5 @@ async (page) => {
   assert((await desktop.cins()).length === 20, 'Page failure erased the current results');
   await page.getByRole('button', { name: 'Retry search' }).click();
   await desktop.count('Showing 21–33 of 33 companies');
-  return 'Desktop and 320px touch checks passed, including stale-response isolation and same-page retry.';
+  return 'Desktop and 320, 375, 390, and 430 px touch checks passed, including stale-response isolation and same-page retry.';
 }

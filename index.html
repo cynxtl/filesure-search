@@ -19,13 +19,13 @@
     <main class="shell">
       <section class="search-section" aria-labelledby="page-title">
         <h1 id="page-title">Company search</h1>
-        <p class="intro">Look up a company by its registered name, former name, or CIN.</p>
+        <p class="intro">Find companies by name, former name, or CIN, even with a typo.</p>
 
         <form id="search-form" class="search-form" role="search" aria-label="Company search">
           <label for="query">Company name or CIN</label>
           <div class="search-field">
             <span class="search-icon" aria-hidden="true"></span>
-            <input id="query" type="search" placeholder="For example, Manthan Agro"
+            <input id="query" type="search" placeholder="e.g. Manthan Agro or full CIN"
               aria-describedby="query-note" autocomplete="off" autocapitalize="off" spellcheck="false">
             <button id="clear-query" class="quiet-button" type="button" aria-label="Clear search" hidden>Clear</button>
           </div>
@@ -33,64 +33,37 @@
         </form>
       </section>
 
-      <div class="filter-toolbar">
-        <button id="toggle-filters" class="button" type="button" aria-controls="filter-panel" aria-expanded="false" disabled>Filters</button>
-        <ul id="filter-chips" class="filter-chips" aria-label="Applied filters" hidden></ul>
-        <button id="reset-filters" class="quiet-button" type="button" hidden>Clear all filters</button>
-      </div>
+      <section id="search-filters" class="filter-toolbar" aria-label="Search filters">
+        <div class="filter-disclosures">
+          <button id="toggle-state" class="button filter-trigger" type="button" aria-controls="state-panel" aria-expanded="false" disabled>State</button>
+          <fieldset id="state-panel" class="filter-panel" hidden disabled>
+            <legend class="visually-hidden">State</legend>
+            <div id="state-options" class="facet-options"></div>
+          </fieldset>
+          <button id="toggle-status" class="button filter-trigger" type="button" aria-controls="status-panel" aria-expanded="false" disabled>Status</button>
+          <fieldset id="status-panel" class="filter-panel" hidden disabled>
+            <legend class="visually-hidden">Status</legend>
+            <div id="status-options" class="facet-options"></div>
+          </fieldset>
+        </div>
+        <div class="applied-filters">
+          <ul id="filter-chips" class="filter-chips" aria-label="Applied filters" hidden></ul>
+          <button id="reset-filters" class="quiet-button" type="button" hidden>Clear filters</button>
+        </div>
+      </section>
 
-      <div class="results-workspace">
-        <aside id="filter-panel" class="filter-panel" aria-label="Search filters" hidden>
-          <fieldset><legend>State</legend><div id="state-options" class="facet-options"></div></fieldset>
-          <fieldset><legend>Status</legend><div id="status-options" class="facet-options"></div></fieldset>
-          <fieldset><legend>Company type</legend><div id="type-options" class="facet-options"></div></fieldset>
-          <form id="range-form" novalidate>
-            <fieldset>
-              <legend>Incorporation date</legend>
-              <div class="range-fields">
-                <label>Start date <input id="date-from" type="date" aria-describedby="range-error"></label>
-                <label>End date <input id="date-to" type="date" aria-describedby="range-error"></label>
-              </div>
-              <p id="date-hint" class="range-hint" hidden></p>
-            </fieldset>
-            <fieldset>
-              <legend>Paid-up capital (₹)</legend>
-              <div class="range-fields">
-                <label>Minimum <input id="capital-min" inputmode="numeric" autocomplete="off" aria-describedby="range-error"></label>
-                <label>Maximum <input id="capital-max" inputmode="numeric" autocomplete="off" aria-describedby="range-error"></label>
-              </div>
-              <p id="capital-hint" class="range-hint" hidden></p>
-            </fieldset>
-            <p id="range-error" class="range-error" role="alert" hidden></p>
-            <button type="submit" class="button">Apply ranges</button>
-          </form>
-        </aside>
-
-        <section class="results-section" aria-labelledby="results-title">
-          <div class="results-heading">
-            <h2 id="results-title" tabindex="-1">Results</h2>
-            <p id="result-count" class="result-count" hidden></p>
-            <div class="sort-control">
-              <label for="sort">Sort by</label>
-              <select id="sort" disabled>
-                <option value="relevance">Relevance</option>
-                <option value="name-asc">Company name A–Z</option>
-                <option value="name-desc">Company name Z–A</option>
-                <option value="date-desc">Incorporation date, newest first</option>
-                <option value="date-asc">Incorporation date, oldest first</option>
-                <option value="capital-desc">Highest paid-up capital</option>
-                <option value="capital-asc">Lowest paid-up capital</option>
-              </select>
-            </div>
-          </div>
-          <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
-          <div id="filter-notice" class="notice" hidden></div>
-          <div id="result-message" class="result-message"><p>Loading companiesâ€¦</p></div>
-          <ul id="records" class="records" role="list" aria-labelledby="results-title" hidden></ul>
-          <div id="request-feedback" class="result-message request-feedback" hidden></div>
-          <nav id="pagination" class="pagination" aria-label="Result pages" hidden></nav>
-        </section>
-      </div>
+      <p id="announcement" class="visually-hidden" role="status" aria-atomic="true"></p>
+      <section class="results-section" aria-labelledby="results-title" hidden>
+        <div class="results-heading">
+          <h2 id="results-title" tabindex="-1">Results</h2>
+          <p id="result-count" class="result-count" hidden></p>
+        </div>
+        <div id="filter-notice" class="notice" hidden></div>
+        <div id="result-message" class="result-message"><p>Loading companiesâ€¦</p></div>
+        <ul id="records" class="records" role="list" aria-labelledby="results-title" hidden></ul>
+        <div id="request-feedback" class="result-message request-feedback" hidden></div>
+        <nav id="pagination" class="pagination" aria-label="Result pages" hidden></nav>
+      </section>
     </main>
 
     <template id="record-template">

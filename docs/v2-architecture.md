@@ -8,7 +8,7 @@ V1 remains a static Vite site. The browser downloads the 600-record JSON and run
 2. Open a read-only, repeatable-read Postgres transaction. Query normalized registered and former names, prefix and deletion-key indexes, and name postings. Resolve exact CINs by primary key and handle possible CINs as a separate result type.
 3. Apply the shared TypeScript ranker to the shortlisted companies using catalog-wide spelling alternatives. Use accepted matches to compute self-excluding facet counts and filter recovery. Then apply the requested sort and take the 20-row page.
 
-The Neon WebSocket client keeps the dependent queries inside one snapshot. The application opens and closes one client per invocation. The browser debounces typing by 150 ms, discards superseded responses, and offers retries for service failures. Each page request has its own snapshot, so an import between requests can change page boundaries.
+The Neon WebSocket client keeps the dependent queries inside one snapshot. The application opens and closes one client per invocation. The browser debounces typing by 150 ms, discards superseded responses, and offers retries for service failures. The browser sends State and Status filters and uses relevance order. Additional filter and sort options remain available in the API. Each page request has its own snapshot, so an import between requests can change page boundaries.
 
 ## Catalog updates and credentials
 
@@ -26,4 +26,4 @@ Deploy v2 to a separate Vercel project. Set the pooled `DATABASE_URL` as a sensi
 
 Share [v1](https://filesure-search-ten.vercel.app/) if v2 is unavailable. Restore the last verified deployment within the v2 Vercel project for a v2 rollback. This keeps the v1 project, its domain, and the `v1.0.0` tag independent of v2.
 
-The [v2.0.0 tag](https://github.com/cynxtl/filesure-search/tree/v2.0.0) contains the application and build inputs used for the [verified v2 deployment](https://vercel.com/cynxtls-projects/filesure-search-v2/FFWP3YTgRBv46q9nz8QQZxLKc1xd), plus the final benchmark, test tooling and documentation. Release verification compared the archived deployment inputs with the tagged tree and compared a fresh build's public assets with the live site's responses.
+The [v2.0.0 tag](https://github.com/cynxtl/filesure-search/tree/v2.0.0) contains the application and build inputs used for the [original v2.0.0 deployment](https://vercel.com/cynxtls-projects/filesure-search-v2/FFWP3YTgRBv46q9nz8QQZxLKc1xd), plus the final benchmark, test tooling and documentation. Release verification compared the archived deployment inputs with the tagged tree and compared a fresh build's public assets with the live site's responses.

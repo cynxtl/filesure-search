@@ -1,96 +1,76 @@
-import { companyTypes, type CompanyType } from './companies.ts';
-import { categoryKeys, filterKeys, selections, validDate, type CategoryKey, type CompanyFilters, type FilterKey, type SearchFacets } from './filters.ts';
+import type { FilterKey, SearchFacets } from './filters.ts';
 
+export const visibleFilters = ['state', 'status'] as const;
+type VisibleFilter = typeof visibleFilters[number];
 export const filterLabels = {
   state: 'State', status: 'Status', type: 'Company type', incorporated: 'Incorporation date', capital: 'Paid-up capital',
 };
-const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
-const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
-const formatDate = (value: string) => dateFormat.format(new Date(value + 'T00:00:00Z'));
-const labelFor = (key: CategoryKey, value: string) => key === 'type' ? companyTypes[value as CompanyType] : value;
 
 export function createFilterControls(onChange: () => void) {
-  const toggle = document.querySelector<HTMLButtonElement>('#toggle-filters')!;
-  const panel = document.querySelector<HTMLElement>('#filter-panel')!;
+  const groups = visibleFilters.map((key) => ({
+    key,
+    button: document.querySelector<HTMLButtonElement>('#toggle-' + key)!,
+    panel: document.querySelector<HTMLFieldSetElement>('#' + key + '-panel')!,
+    options: document.querySelector<HTMLDivElement>('#' + key + '-options')!,
+  }));
+  const toolbar = document.querySelector<HTMLElement>('#search-filters')!;
   const chips = document.querySelector<HTMLUListElement>('#filter-chips')!;
   const reset = document.querySelector<HTMLButtonElement>('#reset-filters')!;
-  const form = document.querySelector<HTMLFormElement>('#range-form')!;
-  const dateHint = document.querySelector<HTMLParagraphElement>('#date-hint')!;
-  const capitalHint = document.querySelector<HTMLParagraphElement>('#capital-hint')!;
-  const error = document.querySelector<HTMLParagraphElement>('#range-error')!;
-  const fields = ['date-from', 'date-to', 'capital-min', 'capital-max']
-    .map((id) => document.querySelector<HTMLInputElement>('#' + id)!);
-  const checkboxes: { key: CategoryKey; value: string; input: HTMLInputElement; count: HTMLSpanElement }[] = [];
-  let filters: CompanyFilters = {};
+  const checkboxes: { key: VisibleFilter; value: string; input: HTMLInputElement; count: HTMLSpanElement }[] = [];
+  let filters: Partial<Record<VisibleFilter, string[]>> = {};
   let facets: SearchFacets | undefined;
 
-  function rangeInputs() {
-    const values = [filters.incorporated?.min, filters.incorporated?.max, filters.capital?.min, filters.capital?.max];
-    fields.forEach((input, index) => { input.value = values[index]?.toString() ?? ''; });
-    clearError();
+  function setOpen(selected?: VisibleFilter) {
+    for (const { key, button, panel } of groups) {
+      panel.hidden = key !== selected;
+      button.setAttribute('aria-expanded', String(!panel.hidden));
+    }
   }
 
-  function clearError() {
-    error.hidden = true;
-    for (const field of fields) field.removeAttribute('aria-invalid');
-  }
-
-  function showError(indices: number[], message: string) {
-    for (const index of indices) fields[index].setAttribute('aria-invalid', 'true');
-    error.textContent = message;
-    error.hidden = false;
-    fields[indices[0]].focus();
+  function focus(key?: FilterKey) {
+    const { button } = groups.find((group) => group.key === key) ?? groups[0];
+    if (button.disabled) document.querySelector<HTMLInputElement>('#query')?.focus();
+    else button.focus();
   }
 
   function syncChecks() {
     for (const { key, value, input, count } of checkboxes) {
-      const selected = selections(filters[key]).includes(value);
-      const hits = facets && Object.hasOwn(facets[key], value) ? facets[key][value] : 0;
-      input.checked = selected;
-      input.disabled = toggle.disabled;
-      count.textContent = facets ? String(hits) : '';
-      count.hidden = !facets;
+      input.checked = filters[key]?.includes(value) ?? false;
+      const hits = facets?.[key];
+      count.textContent = hits ? String(Object.hasOwn(hits, value) ? hits[value] : 0) : '';
+      count.hidden = !hits;
     }
   }
 
-  function removeValue(key: CategoryKey, value: string) {
-    filters = { ...filters, [key]: selections(filters[key]).filter((entry) => entry !== value) };
-  }
-
-  function addChip(text: string, remove: () => void) {
-    const entry = document.createElement('li');
-    const button = document.createElement('button');
-    button.className = 'chip';
-    button.type = 'button';
-    button.setAttribute('aria-label', 'Remove ' + text + ' filter');
-    button.textContent = text + ' ×';
-    button.disabled = toggle.disabled;
-    button.addEventListener('click', () => {
-      const nextIndex = Array.from(chips.children).indexOf(entry);
-      remove();
-      changed();
-      (chips.children[nextIndex]?.querySelector('button') ?? chips.lastElementChild?.querySelector('button') ?? toggle).focus();
-    });
-    entry.append(button);
-    chips.append(entry);
+  function removeValue(key: VisibleFilter, value: string) {
+    filters = { ...filters, [key]: filters[key]?.filter((entry) => entry !== value) };
   }
 
   function renderChips() {
     chips.replaceChildren();
-    for (const key of categoryKeys) {
-      for (const value of selections(filters[key])) addChip(filterLabels[key] + ': ' + labelFor(key, value), () => removeValue(key, value));
-    }
-    for (const key of ['incorporated', 'capital'] as const) {
-      const range = filters[key];
-      if (!range) continue;
-      const format = (value: string | number) => typeof value === 'number' ? currency.format(value) : formatDate(value);
-      const lower = range.min === undefined ? '' : format(range.min);
-      const upper = range.max === undefined ? '' : format(range.max);
-      const value = lower && upper ? lower + ' to ' + upper : lower ? 'from ' + lower : 'through ' + upper;
-      addChip(filterLabels[key] + ' ' + value, () => { clear([key]); });
+    for (const key of visibleFilters) {
+      for (const value of filters[key] ?? []) {
+        const entry = document.createElement('li');
+        const button = document.createElement('button');
+        const text = filterLabels[key] + ': ' + value;
+        button.type = 'button';
+        button.className = 'chip';
+        button.textContent = text + ' ×';
+        button.setAttribute('aria-label', 'Remove ' + text + ' filter');
+        button.addEventListener('click', () => {
+          const index = Array.from(chips.children).indexOf(entry);
+          removeValue(key, value);
+          changed();
+          const next = chips.children[index] ?? chips.lastElementChild;
+          if (next) next.querySelector('button')?.focus();
+          else focus(key);
+        });
+        entry.append(button);
+        chips.append(entry);
+      }
     }
     chips.hidden = !chips.childElementCount;
-    reset.hidden = chips.hidden || toggle.disabled;
+    reset.hidden = chips.hidden;
   }
 
   function changed() {
@@ -99,88 +79,61 @@ export function createFilterControls(onChange: () => void) {
     onChange();
   }
 
-  function clear(keys: FilterKey[] = [...filterKeys]) {
+  function clear(keys: readonly FilterKey[] = visibleFilters) {
     filters = { ...filters };
-    for (const key of keys) delete filters[key];
-    if (keys.length && (keys.includes('incorporated') || keys.includes('capital'))) rangeInputs();
+    for (const key of visibleFilters) if (keys.includes(key)) delete filters[key];
     syncChecks();
     renderChips();
   }
 
-  function setOpen(open: boolean) {
-    panel.hidden = !open;
-    toggle.setAttribute('aria-expanded', String(open));
+  for (const { key, button, panel } of groups) {
+    button.addEventListener('click', () => setOpen(panel.hidden ? key : undefined));
   }
-
-  toggle.addEventListener('click', () => setOpen(panel.hidden));
+  toolbar.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const open = groups.find(({ panel }) => !panel.hidden);
+    if (!open) return;
+    setOpen();
+    open.button.focus();
+    event.preventDefault();
+  });
   reset.addEventListener('click', () => {
     clear();
-    toggle.focus();
+    focus();
     onChange();
-  });
-  for (const field of fields) field.addEventListener('input', clearError);
-
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const [first, last, low, high] = fields.map((field) => field.value.trim());
-    clearError();
-    if (fields.slice(0, 2).some((field) => field.validity.badInput) ||
-        (first && !validDate(first)) || (last && !validDate(last))) {
-      showError([0, 1], 'Enter valid incorporation dates.');
-      return;
-    }
-    if (first && last && first > last) {
-      showError([0, 1], 'The end date must be on or after the start date.');
-      return;
-    }
-    const validCapital = (value: string) => !value || (/^\d+$/u.test(value) && Number.isSafeInteger(Number(value)));
-    if (!validCapital(low) || !validCapital(high)) {
-      showError([2, 3], 'Enter a whole amount in rupees, zero or more.');
-      return;
-    }
-    if (low && high && Number(low) > Number(high)) {
-      showError([2, 3], 'Maximum paid-up capital must be at least the minimum.');
-      return;
-    }
-    filters = { ...filters,
-      incorporated: first || last ? { min: first || undefined, max: last || undefined } : undefined,
-      capital: low || high ? { min: low ? Number(low) : undefined, max: high ? Number(high) : undefined } : undefined,
-    };
-    changed();
   });
 
   return {
     filters: () => filters,
-    focus: () => toggle.focus(),
+    focus,
     clear,
     setEnabled(enabled: boolean) {
-      if (toggle.disabled === !enabled) return;
-      toggle.disabled = !enabled;
-      if (!enabled) setOpen(false);
-      syncChecks();
-      renderChips();
+      for (const { button, panel } of groups) {
+        button.disabled = !enabled;
+        panel.disabled = !enabled;
+      }
+      if (!enabled) setOpen();
     },
     setOptions(options: { states: string[]; statuses: string[] }) {
-      const groups = { state: options.states, status: options.statuses, type: Object.keys(companyTypes) };
-      for (const key of categoryKeys) {
-        const container = document.querySelector('#' + key + '-options')!;
-        for (const value of groups[key]) {
+      for (const group of groups) {
+        for (const value of group.key === 'state' ? options.states : options.statuses) {
           const label = document.createElement('label');
           const input = document.createElement('input');
-          const count = document.createElement('span');
           const name = document.createElement('span');
-          name.className = 'facet-name';
-          name.textContent = labelFor(key, value);
-          count.className = 'facet-count';
+          const count = document.createElement('span');
           input.type = 'checkbox';
+          name.textContent = value;
+          name.className = 'facet-name';
+          count.className = 'facet-count';
           input.addEventListener('change', () => {
-            if (input.checked) filters = { ...filters, [key]: [...selections(filters[key]), value] };
+            const key = group.key;
+            if (input.checked) filters = { ...filters, [key]: [...(filters[key] ?? []), value] };
             else removeValue(key, value);
             changed();
           });
           label.append(input, name, count);
-          container.append(label);
-          checkboxes.push({ key, value, input, count });
+          group.options.append(label);
+          checkboxes.push({ key: group.key, value, input, count });
         }
       }
       syncChecks();
@@ -188,10 +141,6 @@ export function createFilterControls(onChange: () => void) {
     updateFacets(next: SearchFacets | undefined) {
       facets = next;
       syncChecks();
-      dateHint.hidden = !next?.incorporated;
-      if (next?.incorporated) dateHint.textContent = 'Available ' + formatDate(next.incorporated.min) + ' to ' + formatDate(next.incorporated.max);
-      capitalHint.hidden = !next?.capital;
-      if (next?.capital) capitalHint.textContent = 'Available ' + currency.format(next.capital.min) + ' to ' + currency.format(next.capital.max);
     },
   };
 }
