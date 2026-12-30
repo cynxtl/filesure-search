@@ -6,9 +6,9 @@ Search 600 fictional companies by registered name, former name, or CIN. V1 and v
 
 ## Using the search
 
-- The editorial landing page pairs the headline with a layered office-building illustration and puts the search bar and example queries beneath it. The illustration responds to the cursor on desktop, stays static on phones, and respects reduced-motion preferences. The phone layout puts a full-width Search button beneath the field.
+- The editorial landing page pairs the headline with a layered office-building illustration. On phones, the static illustration sits beside the headline and the search field and full-width Search button sit in a white panel. Desktop cursor motion respects reduced-motion preferences.
 - Typing on the landing page opens a floating list of up to five ranked companies. Each suggestion shows the name, CIN, state and colour-coded status, with former-name and possible CIN matches identified. Use the arrow keys to highlight a company, Enter to select it, or Escape to close the list.
-- Use **Search** or **View all matching companies** to open the complete results. Selecting a suggestion searches by that company's exact CIN. The results view offers State and Status filters, removable chips, facet counts across all matching companies, contextual recovery and numbered pages. On desktop, State and Status update results as you select options. On phones, the Filters sheet previews facet counts and applies selections together when you choose Apply filters. Clearing the query restores the landing page.
+- Use **Search**, **View all matching companies**, or an offered spelling correction to open results. Selecting a suggestion searches by that company's exact CIN. The results view offers State and Status filters, removable chips, facet counts across all matching companies, contextual recovery and numbered pages. On desktop, State and Status update results as you select options. On phones, the Filters sheet previews facet counts and applies selections together when you choose Apply filters. Clearing the query restores the landing page. Invalid input is explained beside the field. Empty results offer a correction or a next step, and failed requests have a retry action.
 
 ## Run v2 locally
 
@@ -48,7 +48,7 @@ npm run build
 node --env-file=.env.local scripts/verify-search-api.ts --runtime
 ```
 
-See the [measured v1/v2 results](docs/v2-search-results.md), including precision and recall, initial transfer, latency, storage, and import times. The [architecture and rollback notes](docs/v2-architecture.md) explain where v2 spends time and how the deployments are isolated. The runtime check verifies catalog write denial on the actual pooled connection. The [Playwright workflow](tests/browser/registry.js) covers the landing page, autocomplete, keyboard and touch input, matching, filter recovery, and pagination on desktop and at 320, 375, 390 and 430 px. To repeat it, open the production preview in a fresh Playwright CLI session and run:
+See the [v2.1 verification notes](docs/v2.1-verification.md) for the final UI checks and build payload comparison. See the [measured v1/v2 results](docs/v2-search-results.md), including precision and recall, initial transfer, latency, storage, and import times. The [architecture and rollback notes](docs/v2-architecture.md) explain where v2 spends time and how the deployments are isolated. The runtime check verifies catalog write denial on the actual pooled connection. The [Playwright workflow](tests/browser/registry.js) covers the landing page, autocomplete, keyboard and touch input, matching, filter recovery, and pagination on desktop and at 320, 375, 390 and 430 px. To repeat it, open the production preview in a fresh Playwright CLI session and run:
 
 ```sh
 npx --yes --package @playwright/cli@0.1.27 playwright-cli -s=registry-check open http://localhost:4173/

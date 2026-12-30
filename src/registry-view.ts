@@ -50,6 +50,7 @@ export function createRegistryView(
   const feedback = document.querySelector<HTMLDivElement>('#request-feedback')!;
   const records = document.querySelector<HTMLUListElement>('#records')!;
   const template = document.querySelector<HTMLTemplateElement>('#record-template')!;
+  const emptyArt = document.querySelector<HTMLTemplateElement>('#empty-illustration')!;
   const pages = document.querySelector<HTMLElement>('#pagination')!;
   let pendingAnnouncement: number | undefined;
 
@@ -58,18 +59,27 @@ export function createRegistryView(
     pendingAnnouncement = window.setTimeout(() => { announcement.textContent = text; }, 180);
   }
 
-  function showMessage(heading: string, description?: string, container = message) {
-    container.replaceChildren();
+  function showMessage(
+    variant: 'empty' | 'hint' | 'loading' | 'error',
+    heading: string,
+    description?: string,
+    container = message,
+  ) {
+    container.dataset.state = variant;
+    const body = document.createElement('div');
     const label = document.createElement('p');
-    label.className = 'message-title';
+    label.className = variant === 'hint' ? '' : 'message-title';
     label.textContent = heading;
-    container.append(label);
+    body.append(label);
     if (description) {
       const detail = document.createElement('p');
       detail.textContent = description;
-      container.append(detail);
+      body.append(detail);
     }
+    container.replaceChildren(body);
+    if (variant === 'empty') container.prepend(emptyArt.content.cloneNode(true));
     container.hidden = false;
+    return body;
   }
 
   function clearFeedback() {
@@ -83,6 +93,7 @@ export function createRegistryView(
     section.hidden = false;
     clearFeedback();
     title.textContent = 'Results';
+    title.classList.remove('visually-hidden');
     count.hidden = true;
     notice.hidden = true;
     notice.replaceChildren();
@@ -163,18 +174,18 @@ export function createRegistryView(
     const start = (page - 1) * pageSize + 1;
     const end = start + rows.length - 1;
     count.textContent = totalPages > 1 && rows.length ? 'Showing ' + start + '–' + end + ' of ' + totalLabel : totalLabel;
-    count.hidden = false;
+    count.hidden = !total || result.kind === 'cin-exact';
     if (totalPages <= 1) return;
 
     const makePageButton = (number: number, label: string, text: string) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'button page-button';
+      button.className = 'button page-button' + (text === '‹' || text === '›' ? ' page-step' : '');
       button.textContent = text;
       button.setAttribute('aria-label', label);
-      button.disabled = number < 1 || number > totalPages;
+      button.disabled = number < 1 || number > totalPages || number === page;
       if (number === page) button.setAttribute('aria-current', 'page');
-      else button.addEventListener('click', () => onPage(number));
+      if (!button.disabled) button.addEventListener('click', () => onPage(number));
       return button;
     };
 
@@ -190,14 +201,9 @@ export function createRegistryView(
   function render(result: FilteredSearchResult, pagination?: SearchPagination) {
     reset();
 
-    if (result.kind === 'blank') {
+    if (result.kind === 'blank' || result.kind === 'too-long') {
       section.hidden = true;
-      announce('Ready to search.');
-      return;
-    }
-    if (result.kind === 'too-long') {
-      section.hidden = true;
-      announce(`Shorten your search to ${result.maxLength} characters.`);
+      announcement.textContent = '';
       return;
     }
 
@@ -220,6 +226,8 @@ export function createRegistryView(
         button.addEventListener('click', () => onClearFilters(recovery.clear));
         actions.append(button);
       }
+      notice.dataset.state = diagnostics.kind;
+      if (diagnostics.kind === 'all-hidden') title.classList.add('visually-hidden');
       notice.append(label, actions);
       notice.hidden = false;
     }
@@ -228,18 +236,19 @@ export function createRegistryView(
       case 'name':
         if (diagnostics.kind === 'no-candidates') {
           feedback = 'No companies match your search.';
+          title.classList.add('visually-hidden');
           if (result.spellingSuggestion) {
             const spelling = result.spellingSuggestion;
-            showMessage(feedback);
+            const body = showMessage('empty', feedback);
             const suggestion = document.createElement('button');
             suggestion.type = 'button';
             suggestion.className = 'button';
             suggestion.textContent = 'Search for “' + spelling + '”';
             suggestion.addEventListener('click', () => onSuggestion(spelling));
-            message.append(suggestion);
+            body.append(suggestion);
             feedback += ' Try searching for ' + spelling + '.';
           } else {
-            showMessage(feedback, 'Try a shorter name, a former name, or a full CIN.');
+            showMessage('empty', feedback, 'Try a shorter company name or check the CIN.');
           }
         }
         break;
@@ -253,37 +262,43 @@ export function createRegistryView(
         if (diagnostics.totalCount) {
           title.textContent = 'Possible CIN matches';
           if (result.suggestions.length) {
-            showMessage('No exact CIN match', 'Compare these CINs with the number you entered.');
+            showMessage('hint', 'Compare these CINs with the number you entered.');
           }
         } else {
-          showMessage('No exact CIN match', 'Check the number or search by company name.');
+          title.classList.add('visually-hidden');
+          showMessage('empty', 'No exact CIN match', 'Check the number or search by company name.');
         }
         break;
     }
 
     if (pagination) renderPage(result, pagination);
     const resultFeedback = result.kind === 'cin-exact' && result.company ? 'Exact CIN match.' : '';
-    const countFeedback = pagination && (pagination.total || !feedback) ? count.textContent + '.' : '';
+    const countFeedback = pagination && !count.hidden ? count.textContent + '.' : '';
     announce([countFeedback, resultFeedback, feedback].filter(Boolean).join(' '));
   }
 
   return {
     render,
-    prepareSearch: reset,
+    prepareSearch() {
+      reset();
+      title.classList.add('visually-hidden');
+      showMessage('loading', 'Searching companies…', undefined, feedback);
+    },
     clearFeedback,
     focusResults() { title.focus(); },
-    loading(navigating = false) {
+    loading(navigating = false, announceChange = true) {
       section.hidden = false;
       const text = navigating ? 'Loading page…' : 'Searching companies…';
       records.setAttribute('aria-busy', 'true');
       message.hidden = true;
-      showMessage(text, undefined, feedback);
-      announce(text);
+      showMessage('loading', text, undefined, feedback);
+      if (announceChange) announce(text);
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
       section.hidden = false;
       records.removeAttribute('aria-busy');
-      showMessage('Search is temporarily unavailable', undefined, feedback);
+      if (records.hidden) title.classList.add('visually-hidden');
+      const body = showMessage('error', 'Search is temporarily unavailable', 'Try again to reconnect.', feedback);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'button';
@@ -292,7 +307,7 @@ export function createRegistryView(
         if (document.activeElement === button) title.focus({ preventScroll: true });
         onRetry();
       });
-      feedback.append(button);
+      body.append(button);
       if (focusRetry) button.focus();
       announce('Search is temporarily unavailable. Retry search.');
     },

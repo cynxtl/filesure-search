@@ -61,7 +61,6 @@ function searchChanged(delay = 0, submit = false) {
   else query.removeAttribute('aria-invalid');
   queryNote.textContent = tooLong ? 'Enter up to ' + classified.maxLength + ' characters.'
     : current && !hasTerms ? 'Enter a company name or CIN.' : '';
-  queryNote.hidden = !queryNote.textContent;
   if (!current) controls.clear();
   controls.setEnabled(ready && showingResults && valid);
   controls.updateFacets(undefined);
@@ -95,7 +94,8 @@ function searchParams(input: ReturnType<typeof currentSearch>) {
 
 async function runSearch(input: ReturnType<typeof currentSearch>, navigating: boolean) {
   cancelSearch();
-  view.clearFeedback();
+  if (navigating) view.clearFeedback();
+  else view.loading(false, false);
   const active = document.activeElement;
   const controller = new AbortController();
   request = controller;

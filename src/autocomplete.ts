@@ -28,6 +28,9 @@ export function createAutocomplete(
   const message = form.querySelector<HTMLParagraphElement>('#suggestion-message')!;
   const status = form.querySelector<HTMLParagraphElement>('#suggestion-announcement')!;
   const viewAll = form.querySelector<HTMLButtonElement>('#view-all-matches')!;
+  const spellingButton = form.querySelector<HTMLButtonElement>('#autocomplete-spelling')!;
+  let spelling = '';
+  spellingButton.addEventListener('click', () => select(spelling));
   let rows: ReturnType<typeof suggestionRows> = [];
   let active = -1;
   let value = '';
@@ -42,7 +45,8 @@ export function createAutocomplete(
     rows = [];
     active = -1;
     list.replaceChildren();
-    list.hidden = viewAll.hidden = panel.hidden = true;
+    spelling = '';
+    list.hidden = viewAll.hidden = spellingButton.hidden = panel.hidden = true;
     status.textContent = '';
     input.removeAttribute('aria-activedescendant');
     if (input.hasAttribute('role')) input.setAttribute('aria-expanded', 'false');
@@ -69,8 +73,13 @@ export function createAutocomplete(
     rows = suggestionRows(result);
     const possibleCin = result.kind === 'cin-suggestions';
     if (!rows.length) {
-      const spelling = result.kind === 'name' ? result.spellingSuggestion : undefined;
-      feedback(spelling ? 'No company suggestions. Try “' + spelling + '”.' : 'No company suggestions.');
+      spelling = result.kind === 'name' ? result.spellingSuggestion ?? '' : '';
+      feedback('No company suggestions.');
+      if (spelling) {
+        spellingButton.textContent = 'Search for “' + spelling + '”';
+        spellingButton.hidden = false;
+        status.textContent += ' Try searching for ' + spelling + '.';
+      }
       return;
     }
     const fragment = document.createDocumentFragment();

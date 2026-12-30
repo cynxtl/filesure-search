@@ -73,7 +73,7 @@ async (page) => {
   assert(art.x >= heading.x + heading.width && field.y >= art.y + art.height, 'Desktop hero rows are misaligned');
   assert(await artwork.getAttribute('aria-hidden') === 'true', 'Decorative art is exposed to assistive technology');
   const beforeMotion = await landingLayout(page);
-  await page.screenshot({ path: 'output/playwright/v2-architecture-hero-desktop.png' });
+  await page.screenshot({ path: 'output/playwright/v21-hero-desktop.png' });
   await page.mouse.move(art.x + 10, art.y + 10);
   await page.waitForFunction(() => {
     const positions = [...document.querySelectorAll('.hero-layer')].map((layer) => getComputedStyle(layer).transform);
@@ -136,6 +136,11 @@ async (page) => {
   await desktop.query.fill('x'.repeat(161));
   await page.getByText('Enter up to 160 characters.', { exact: true }).first().waitFor();
   assert(await desktop.query.getAttribute('aria-invalid') === 'true' && await desktop.filterButton.isDisabled(), 'Long search is not invalid');
+  const note = page.locator('#query-note');
+  assert(await desktop.query.getAttribute('aria-describedby') === 'query-note' && await note.getAttribute('aria-live') === 'polite',
+    'Validation is not attached to the field and announced');
+  assert(await note.evaluate((element) => getComputedStyle(element).color !== getComputedStyle(document.body).color),
+    'Validation has no visual treatment');
   await desktop.query.fill('...');
   assert(await desktop.filterButton.isDisabled(), 'Punctuation enables filters');
 
@@ -205,6 +210,7 @@ async (page) => {
   await desktop.statusButton.click();
   assert(!await page.locator('#state-panel').isVisible(), 'Both filter groups are open');
   await desktop.status.check();
+  await desktop.status.press('Escape');
   await page.getByRole('button', { name: 'Clear status filter (2)' }).click();
   await desktop.count('2 companies');
   assert(await desktop.state.isChecked(), 'Recovery cleared the wrong filter');
@@ -245,11 +251,14 @@ async (page) => {
   assert(await desktop.query.inputValue() === 'manthan', 'Spelling action did not replace the query');
   assert(await desktop.query.evaluate((element) => document.activeElement === element), 'Spelling action lost search focus');
   const firstPage = await desktop.cins();
+  assert(await page.getByRole('button', { name: 'Previous page' }).isDisabled()
+    && await page.getByRole('button', { name: 'Page 1' }).isDisabled(), 'First-page navigation states are incorrect');
   await page.getByRole('button', { name: 'Page 2' }).press('Enter');
   await desktop.count('Showing 21–33 of 33 companies');
   const secondPage = await desktop.cins();
   assert(firstPage.length === 20 && secondPage.length === 13 && new Set([...firstPage, ...secondPage]).size === 33, 'Page results overlap');
-  assert(await page.getByRole('button', { name: 'Page 2' }).getAttribute('aria-current') === 'page', 'Current page is not exposed');
+  assert(await page.getByRole('button', { name: 'Page 2' }).getAttribute('aria-current') === 'page'
+    && await page.getByRole('button', { name: 'Next page' }).isDisabled(), 'Active or last-page state is missing');
   assert(await page.locator('#results-title').evaluate((element) => document.activeElement === element), 'Explicit navigation did not focus results');
   await page.getByRole('status').filter({ hasText: 'Showing 21–33 of 33 companies' }).waitFor();
 
@@ -294,6 +303,9 @@ async (page) => {
   assert((await desktop.cins()).includes(cin), 'Near CIN did not suggest the expected company');
   await desktop.query.fill('qzxv unrelated zz');
   await page.getByText('No companies match your search.', { exact: true }).first().waitFor();
+  assert(await page.locator('.empty-illustration').isVisible() && !await page.locator('#result-count').isVisible(),
+    'Empty results are missing artwork or show a redundant count');
+  await page.screenshot({ path: 'output/playwright/v21-no-results-desktop.png' });
   assert(errors.length === 0, 'Live desktop flow logged browser errors: ' + errors.join('; '));
 
   for (const width of [320, 375, 390, 430]) {
@@ -333,9 +345,13 @@ async (page) => {
         exampleRows: new Set([...document.querySelectorAll('#landing-examples button')]
           .map((button) => button.getBoundingClientRect().top)).size,
       }));
-      assert(mobileTypography.headlineLines.join(',') === '1,1', width + 'px headline does not fit in two lines');
+      assert(mobileTypography.headlineLines.every((lines) => lines <= 2), width + 'px headline breaks awkwardly');
+      const heroTitleBox = await mobilePage.locator('.landing-title').boundingBox();
+      assert(artBox.x >= heroTitleBox.x + heroTitleBox.width - 1 && artBox.y < heroTitleBox.y + heroTitleBox.height,
+        width + 'px artwork is not beside the headline');
+      assert(buttonBox.y + buttonBox.height < 520, width + 'px search controls are unnecessarily low');
       assert(mobileTypography.exampleRows === 1, width + 'px examples do not fit on one row');
-      await mobilePage.screenshot({ path: 'output/playwright/v2-architecture-hero-' + width + '.png', fullPage: true });
+      await mobilePage.screenshot({ path: 'output/playwright/v21-hero-' + width + '.png', fullPage: true });
       if (width === 320) {
         for (const [label, value] of [
           ['Manthan Agro', 'Manthan Agro Private Limited'],
@@ -419,8 +435,12 @@ async (page) => {
       await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
       await mobile.query.fill('xmantha');
       await mobilePage.locator('#suggestion-message').filter({ hasText: /^No company suggestions\./ }).waitFor();
-      await mobilePage.getByRole('button', { name: 'Search', exact: true }).tap();
-      await mobilePage.getByRole('button', { name: /Search for/ }).tap();
+      if (width === 320) {
+        await mobilePage.locator('#autocomplete-spelling').tap();
+      } else {
+        await mobilePage.getByRole('button', { name: 'Search', exact: true }).tap();
+        await mobilePage.getByRole('button', { name: /Search for/ }).tap();
+      }
       await mobile.count('Showing 1–20 of 33 companies');
       await mobilePage.getByRole('button', { name: 'Next page' }).tap();
       await mobile.count('Showing 21–33 of 33 companies');
@@ -470,6 +490,12 @@ async (page) => {
       }
       await mobile.query.fill('qzxv unrelated zz');
       await mobilePage.getByText('No companies match your search.', { exact: true }).first().waitFor();
+      assert(await mobilePage.locator('.empty-illustration').isVisible()
+        && await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px empty state overflows');
+      if (width === 320) {
+        await mobilePage.evaluate(() => window.scrollTo(0, 0));
+        await mobilePage.screenshot({ path: 'output/playwright/v21-no-results-320.png' });
+      }
       assert(errors.length === 0, 'Live browser flow logged errors: ' + errors.join('; '));
     } finally {
       await mobileContext.close();
