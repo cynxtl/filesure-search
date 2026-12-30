@@ -148,6 +148,9 @@ h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045e
 .landing-examples ul { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-block-start: 6px; }
 .landing-examples li { min-width: 0; }
 .landing-examples button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-height: 44px;
   max-width: 100%;
   padding: 5px 13px;
@@ -272,6 +275,15 @@ label { display: block; font-size: 14px; font-weight: 600; margin-block-end: 6px
   transform: rotate(45deg);
   transform-origin: left center;
 }
+
+.example-icon.search-icon {
+  width: 9px;
+  height: 9px;
+  flex-basis: 9px;
+  margin-inline-end: 1px;
+  border-width: 1.5px;
+}
+.example-icon.search-icon::after { width: 4px; height: 1.5px; left: 6px; top: 6px; }
 
 .search-field input {
   flex: 1;
@@ -481,7 +493,8 @@ button:disabled { opacity: .65; cursor: default; }
   .intro { font-size: 15px; }
   .hero-art { max-width: 160px; justify-self: end; }
   .landing-examples { margin-block-start: 12px; }
-  .landing-examples button { padding-inline: 8px; }
+  .landing-examples button { min-width: 44px; padding-inline: 5px; gap: 3px; font-size: 13px; }
+  .landing-examples ul { column-gap: 5px; }
   .mobile-hero-label { display: inline; }
   .desktop-example { display: none; }
 

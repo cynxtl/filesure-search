@@ -124,9 +124,14 @@ function goToPage(page: number) {
   void runSearch(currentSearch(page), true);
 }
 
+function focusSearchField() {
+  if (matchMedia('(pointer: coarse)').matches) query.blur();
+  else query.focus();
+}
+
 function searchFor(value: string) {
   query.value = value;
-  query.focus();
+  focusSearchField();
   searchChanged(0, true);
 }
 
@@ -151,7 +156,7 @@ async function loadOptions() {
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  query.focus();
+  focusSearchField();
   searchChanged(0, true);
 });
 query.addEventListener('input', (event) => {
@@ -160,7 +165,7 @@ query.addEventListener('input', (event) => {
 query.addEventListener('compositionend', () => searchChanged(typingDelay));
 clearQuery.addEventListener('click', () => {
   query.value = '';
-  query.focus();
+  focusSearchField();
   searchChanged();
 });
 for (const example of document.querySelectorAll<HTMLButtonElement>('[data-search-query]')) {

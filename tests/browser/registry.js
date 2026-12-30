@@ -292,14 +292,16 @@ async (page) => {
       await mobilePage.screenshot({ path: 'output/playwright/v2-architecture-hero-' + width + '.png', fullPage: true });
       if (width === 320) {
         for (const [label, value] of [
-          ['Manthan', 'Manthan Agro Private Limited'],
-          ['Everline', 'Everline Foods Pvt Ltd'],
-          ['Sample CIN', 'U98838TN2007PTC117673'],
+          ['Manthan Agro', 'Manthan Agro Private Limited'],
+          ['Everline Foods', 'Everline Foods Pvt Ltd'],
+          ['CIN', 'U98838TN2007PTC117673'],
         ]) {
           await mobilePage.getByRole('button', { name: label, exact: true }).tap();
           assert(await mobile.query.inputValue() === value, label + ' changed its actual query');
+          assert(await mobile.query.evaluate((input) => input !== document.activeElement), label + ' opened the mobile keyboard');
           await mobile.records.first().waitFor();
           await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
+          assert(await mobile.query.evaluate((input) => input !== document.activeElement), 'Clear refocused the mobile input');
         }
       }
       await mobile.query.fill('Kaveriya Trading Private Limited');
