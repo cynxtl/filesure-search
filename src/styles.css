@@ -127,6 +127,7 @@ h1 { font-size: clamp(28px, 5vw, 38px); font-weight: 700; letter-spacing: -.045e
 .landing-title em { font-style: italic; }
 .intro { color: var(--muted); max-width: 50ch; font-size: 16px; margin-block: 13px 19px; }
 
+.mobile-hero-label { display: none; }
 .landing-examples { margin-block-start: 13px; }
 .landing-examples p { color: var(--muted); font-size: 13px; font-weight: 600; }
 .landing-examples ul, .comparison-list {
@@ -425,6 +426,37 @@ button:disabled { opacity: .65; cursor: default; }
 }
 
 #state-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+@media (max-width: 599px) {
+  body:has(#landing-intro:not([hidden])) .shell {
+    width: calc(100% - 2 * clamp(16px, 4.5vw, 24px));
+  }
+
+  main:has(#landing-intro:not([hidden])) { padding-block-start: 19px; }
+  .search-section { gap: 16px; }
+  .landing-title { font-size: clamp(27px, 8.25vw, 43px); line-height: 1.12; }
+  .intro { font-size: 15px; margin-block: 9px 14px; }
+  .landing-examples { margin-block-start: 9px; }
+  .landing-examples ul { column-gap: 8px; }
+  .mobile-hero-label { display: inline; }
+  .desktop-example, .comparison-list h3 { display: none; }
+
+  .landing-comparison { padding: 13px; }
+  .landing-comparison h2 { font-size: 18px; }
+  .comparison-name { display: block; margin-block-start: 3px; font-size: 14px; font-weight: 600; }
+  .comparison-list { margin-block: 8px 9px; }
+  .comparison-list li { padding-block: 6px; }
+  .comparison-list dl { margin: 0; }
+  .comparison-list li + li dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .comparison-action { width: 100%; text-align: center; }
+}
 
 @media (min-width: 390px) {
   #status-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }

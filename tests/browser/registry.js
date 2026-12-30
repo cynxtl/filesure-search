@@ -265,7 +265,32 @@ async (page) => {
         });
         assert(lines === 1, width + 'px comparison wraps a CIN or date');
       }
-      await mobilePage.screenshot({ path: 'output/playwright/v2-editorial-' + width + '.png', fullPage: true });
+      const mobileTypography = await mobilePage.evaluate(() => ({
+        headlineLines: [...document.querySelector('.landing-title').children].map((sentence) => {
+          const range = document.createRange();
+          range.selectNodeContents(sentence);
+          return range.getClientRects().length;
+        }),
+        exampleRows: new Set([...document.querySelectorAll('#landing-examples button')]
+          .map((button) => button.getBoundingClientRect().top)).size,
+      }));
+      assert(mobileTypography.headlineLines.join(',') === '1,1', width + 'px headline does not fit in two lines');
+      assert(mobileTypography.exampleRows === 1, width + 'px examples do not fit on one row');
+      assert(await sample.getByRole('heading', { name: 'Yashodeep Agro Private Limited' }).count() === 1,
+        'Mobile comparison repeats the shared name');
+      await mobilePage.screenshot({ path: 'output/playwright/mobile-refinement-' + width + '.png', fullPage: true });
+      if (width === 320) {
+        for (const [label, value] of [
+          ['Manthan Agro', 'Manthan Agro Private Limited'],
+          ['Everline Foods', 'Everline Foods Pvt Ltd'],
+          ['Sample CIN', 'U98838TN2007PTC117673'],
+        ]) {
+          await mobilePage.getByRole('button', { name: label, exact: true }).tap();
+          assert(await mobile.query.inputValue() === value, label + ' changed its actual query');
+          await mobile.records.first().waitFor();
+          await mobilePage.getByRole('button', { name: 'Clear search' }).tap();
+        }
+      }
       await explore.tap();
       await mobile.records.getByText('U20269DL1985PTC126715', { exact: true }).waitFor();
       assert(!await sample.isVisible(), 'Mobile comparison remains during search');
