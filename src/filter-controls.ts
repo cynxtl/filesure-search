@@ -21,10 +21,7 @@ function withSelection(selections: Selections, key: VisibleFilter, value: string
   return { ...selections, [key]: checked ? [...values, value] : values.filter((entry) => entry !== value) };
 }
 
-export function createFilterControls(
-  onChange: () => void,
-  fetchFacets: (filters: Selections, signal: AbortSignal) => Promise<SearchFacets | undefined>,
-) {
+export function createFilterControls(onChange: () => void) {
   const groups = visibleFilters.map((key) => ({
     key,
     host: document.querySelector<HTMLDivElement>('#' + key + '-filter')!,
@@ -37,51 +34,47 @@ export function createFilterControls(
   const chips = document.querySelector<HTMLUListElement>('#filter-chips')!;
   const reset = document.querySelector<HTMLButtonElement>('#reset-filters')!;
   const sheet = document.querySelector<HTMLDialogElement>('#filter-sheet')!;
+  const sheetTitle = document.querySelector<HTMLHeadingElement>('#filter-sheet-title')!;
   const sheetOptions = document.querySelector<HTMLElement>('#sheet-options')!;
-  const sheetTrigger = document.querySelector<HTMLButtonElement>('#open-filters')!;
   const closeButton = document.querySelector<HTMLButtonElement>('#close-filters')!;
   const clearDraft = document.querySelector<HTMLButtonElement>('#clear-draft')!;
   const apply = document.querySelector<HTMLButtonElement>('#apply-filters')!;
-  const sheetFeedback = document.querySelector<HTMLParagraphElement>('#sheet-feedback')!;
   const desktop = matchMedia('(min-width: 768px)');
   const checkboxes: { key: VisibleFilter; value: string; input: HTMLInputElement; count: HTMLSpanElement }[] = [];
   let filters: Selections = {};
   let draft: Selections | undefined;
   let facets: SearchFacets | undefined;
-  let draftFacets: SearchFacets | undefined;
-  let previewTimer: number | undefined;
-  let preview: AbortController | undefined;
   let openGroup: VisibleFilter | undefined;
+  let sheetGroup: VisibleFilter | undefined;
   let backdropPressed = false;
 
   function setOpen(selected?: VisibleFilter) {
     openGroup = selected;
     for (const { key, button, panel } of groups) {
-      panel.hidden = desktop.matches ? key !== selected : !sheet.open;
-      button.setAttribute('aria-expanded', String(selected === key));
+      panel.hidden = key !== (desktop.matches ? selected : sheetGroup);
+      button.setAttribute('aria-expanded', String((desktop.matches ? selected : sheetGroup) === key));
     }
   }
 
   function focus(key?: FilterKey) {
     const group = groups.find((entry) => entry.key === key) ?? groups[0];
-    const button = desktop.matches ? group.button : sheetTrigger;
+    const { button } = group;
     if (button.disabled) document.querySelector<HTMLInputElement>('#query')?.focus();
     else button.focus({ preventScroll: true });
   }
 
   function syncChecks() {
     const selections = draft ?? filters;
-    const displayedFacets = draft && !sameSelections(draft, filters) ? draftFacets : facets;
     for (const { key, value, input, count } of checkboxes) {
       input.checked = selections[key]?.includes(value) ?? false;
-      const hits = displayedFacets?.[key];
+      // Facets exclude their own category, so editing this sheet cannot change its counts.
+      const hits = facets?.[key];
       count.textContent = hits ? String(Object.hasOwn(hits, value) ? hits[value] : 0) : '';
       count.hidden = !hits;
     }
   }
 
   function syncSummaries() {
-    let total = 0;
     for (const { key, button } of groups) {
       const values = filters[key] ?? [];
       button.querySelector('.filter-summary')!.textContent = values.join(', ') || (key === 'state' ? 'All states' : 'All statuses');
@@ -90,12 +83,7 @@ export function createFilterControls(
       count.hidden = values.length < 2;
       button.setAttribute('aria-label', filterLabels[key] + (values.length ? ', ' + values.join(', ') : '') +
         (values.length > 1 ? ', ' + values.length + ' selected' : ''));
-      total += values.length;
     }
-    const count = sheetTrigger.querySelector<HTMLElement>('.filter-count')!;
-    count.textContent = String(total);
-    count.hidden = !total;
-    sheetTrigger.setAttribute('aria-label', total ? 'Filters, ' + total + ' selected' : 'Filters');
   }
 
   function renderChips() {
@@ -143,63 +131,45 @@ export function createFilterControls(
     renderApplied();
   }
 
-  function feedback(text: string) {
-    sheetFeedback.textContent = text;
-    sheetFeedback.hidden = !text;
-  }
-
-  function cancelPreview() {
-    clearTimeout(previewTimer);
-    preview?.abort();
-    preview = undefined;
-    draftFacets = undefined;
-    feedback('');
-  }
-
-  function updateDraft(next: Selections) {
-    draft = next;
-    cancelPreview();
-    syncChecks();
-    if (sameSelections(next, filters)) return;
-    feedback('Updating counts…');
-    previewTimer = window.setTimeout(async () => {
-      const controller = new AbortController();
-      preview = controller;
-      try {
-        const counts = await fetchFacets(next, controller.signal);
-        if (preview !== controller) return;
-        draftFacets = counts;
-        feedback(counts ? '' : 'Counts unavailable.');
-        syncChecks();
-      } catch {
-        if (preview === controller) feedback('Counts unavailable.');
-      } finally {
-        if (preview === controller) preview = undefined;
-      }
-    }, 130);
-  }
-
   function closeSheet(restoreFocus = true) {
     if (!sheet.open) return;
     draft = undefined;
-    cancelPreview();
+    const trigger = sheetGroup;
+    sheetGroup = undefined;
     sheet.close();
     setOpen();
     syncChecks();
-    if (restoreFocus) focus();
+    if (restoreFocus) focus(trigger);
   }
 
   function placePanels() {
-    const hadFocus = openGroup !== undefined || disclosures.contains(document.activeElement) || sheet.contains(document.activeElement) ||
-      document.activeElement === sheetTrigger;
+    const focusedGroup = openGroup ?? sheetGroup ?? groups.find(({ host }) => host.contains(document.activeElement))?.key;
     closeSheet(false);
-    for (const { host, panel } of groups) (desktop.matches ? host : sheetOptions).append(panel);
+    for (const { host, button, panel } of groups) {
+      (desktop.matches ? host : sheetOptions).append(panel);
+      button.setAttribute('aria-controls', desktop.matches ? panel.id : sheet.id);
+      if (desktop.matches) button.removeAttribute('aria-haspopup');
+      else button.setAttribute('aria-haspopup', 'dialog');
+    }
     setOpen();
-    if (hadFocus) focus();
+    if (focusedGroup) focus(focusedGroup);
   }
 
   for (const { key, button } of groups) {
-    button.addEventListener('click', () => setOpen(openGroup === key ? undefined : key));
+    button.addEventListener('click', () => {
+      if (desktop.matches) {
+        setOpen(openGroup === key ? undefined : key);
+        return;
+      }
+      draft = filters;
+      sheetGroup = key;
+      sheetTitle.textContent = 'Filter by ' + key;
+      setOpen();
+      sheet.showModal();
+      syncChecks();
+      closeButton.focus();
+      sheetOptions.scrollTop = 0;
+    });
   }
   document.addEventListener('pointerdown', (event) => {
     backdropPressed = event.target === sheet;
@@ -221,14 +191,6 @@ export function createFilterControls(
     focus();
     commit({});
   });
-  sheetTrigger.addEventListener('click', () => {
-    draft = filters;
-    sheet.showModal();
-    setOpen();
-    sheetOptions.scrollTop = 0;
-    syncChecks();
-    closeButton.focus();
-  });
   closeButton.addEventListener('click', () => closeSheet());
   sheet.addEventListener('keydown', (event) => {
     if (event.key !== 'Tab') return;
@@ -244,7 +206,11 @@ export function createFilterControls(
   sheet.addEventListener('click', (event) => {
     if (backdropPressed && event.target === sheet) closeSheet();
   });
-  clearDraft.addEventListener('click', () => updateDraft({}));
+  clearDraft.addEventListener('click', () => {
+    if (!draft || !sheetGroup) return;
+    draft = { ...draft, [sheetGroup]: [] };
+    syncChecks();
+  });
   apply.addEventListener('click', () => {
     const next = draft;
     closeSheet();
@@ -262,7 +228,6 @@ export function createFilterControls(
         button.disabled = !enabled;
         panel.disabled = !enabled;
       }
-      sheetTrigger.disabled = !enabled;
       if (!enabled) {
         closeSheet(false);
         setOpen();
@@ -281,8 +246,10 @@ export function createFilterControls(
           count.className = 'facet-count';
           input.addEventListener('change', () => {
             const next = withSelection(draft ?? filters, group.key, value, input.checked);
-            if (draft) updateDraft(next);
-            else commit(next);
+            if (draft) {
+              draft = next;
+              syncChecks();
+            } else commit(next);
           });
           label.append(input, name, count);
           group.options.append(label);

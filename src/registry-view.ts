@@ -51,9 +51,23 @@ export function createRegistryView(
   const feedback = document.querySelector<HTMLDivElement>('#request-feedback')!;
   const records = document.querySelector<HTMLUListElement>('#records')!;
   const template = document.querySelector<HTMLTemplateElement>('#record-template')!;
-  const emptyArt = document.querySelector<HTMLTemplateElement>('#empty-illustration')!;
+  const artTemplate = document.querySelector<HTMLTemplateElement>('#result-illustration')!;
+  const tips = document.querySelector<HTMLDetailsElement>('#search-tips')!;
+  const skeletons = document.querySelector<HTMLElement>('#result-skeletons')!;
+  const skeletonTemplate = document.querySelector<HTMLTemplateElement>('#result-skeleton')!;
   const pages = document.querySelector<HTMLElement>('#pagination')!;
   let pendingAnnouncement: number | undefined;
+
+  skeletons.append(skeletonTemplate.content.cloneNode(true), skeletonTemplate.content.cloneNode(true));
+  const expandedTips = matchMedia('(min-width: 700px)');
+  tips.open = expandedTips.matches;
+  expandedTips.addEventListener('change', (event) => { tips.open = event.matches; });
+
+  function illustration(icon: 'no-match' | 'filters' | 'retry') {
+    const art = artTemplate.content.cloneNode(true) as DocumentFragment;
+    art.querySelector('use')!.setAttribute('href', icon === 'filters' ? '#icon-funnel' : '#result-icon-' + icon);
+    return art;
+  }
 
   function announce(text: string) {
     window.clearTimeout(pendingAnnouncement);
@@ -61,7 +75,7 @@ export function createRegistryView(
   }
 
   function showMessage(
-    variant: 'empty' | 'hint' | 'loading' | 'error',
+    variant: 'empty' | 'hint' | 'error',
     heading: string,
     description?: string,
     container = message,
@@ -78,13 +92,14 @@ export function createRegistryView(
       body.append(detail);
     }
     container.replaceChildren(body);
-    if (variant === 'empty') container.prepend(emptyArt.content.cloneNode(true));
+    if (variant !== 'hint') container.prepend(illustration(variant === 'empty' ? 'no-match' : 'retry'));
     container.hidden = false;
     return body;
   }
 
   function clearFeedback() {
     pageLoading.hidden = true;
+    skeletons.hidden = true;
     feedback.hidden = true;
     feedback.replaceChildren();
     records.removeAttribute('aria-busy');
@@ -92,6 +107,7 @@ export function createRegistryView(
 
   function reset() {
     window.clearTimeout(pendingAnnouncement);
+    announcement.textContent = '';
     section.hidden = false;
     clearFeedback();
     title.textContent = 'Results';
@@ -100,6 +116,7 @@ export function createRegistryView(
     notice.hidden = true;
     notice.replaceChildren();
     message.hidden = true;
+    tips.hidden = true;
     records.hidden = true;
     pages.hidden = true;
     records.replaceChildren();
@@ -229,31 +246,15 @@ export function createRegistryView(
         actions.append(button);
       }
       notice.dataset.state = diagnostics.kind;
-      if (diagnostics.kind === 'all-hidden') title.classList.add('visually-hidden');
+      if (diagnostics.kind === 'all-hidden') {
+        title.classList.add('visually-hidden');
+        notice.append(illustration('filters'));
+      }
       notice.append(label, actions);
       notice.hidden = false;
     }
 
     switch (result.kind) {
-      case 'name':
-        if (diagnostics.kind === 'no-candidates') {
-          feedback = 'No companies match your search.';
-          title.classList.add('visually-hidden');
-          if (result.spellingSuggestion) {
-            const spelling = result.spellingSuggestion;
-            const body = showMessage('empty', feedback);
-            const suggestion = document.createElement('button');
-            suggestion.type = 'button';
-            suggestion.className = 'button';
-            suggestion.textContent = 'Search for “' + spelling + '”';
-            suggestion.addEventListener('click', () => onSuggestion(spelling));
-            body.append(suggestion);
-            feedback += ' Try searching for ' + spelling + '.';
-          } else {
-            showMessage('empty', feedback, 'Try a shorter company name or check the CIN.');
-          }
-        }
-        break;
       case 'cin-exact':
         if (result.company) {
           title.textContent = 'Exact CIN match';
@@ -266,11 +267,26 @@ export function createRegistryView(
           if (result.suggestions.length) {
             showMessage('hint', 'Compare these CINs with the number you entered.');
           }
-        } else {
-          title.classList.add('visually-hidden');
-          showMessage('empty', 'No exact CIN match', 'Check the number or search by company name.');
         }
         break;
+    }
+
+    if (diagnostics.kind === 'no-candidates' && (result.kind === 'name' || result.kind === 'cin-suggestions')) {
+      const heading = 'No companies match your search.';
+      title.classList.add('visually-hidden');
+      const body = showMessage('empty', heading, 'Try a shorter company name, a former name or a full CIN.');
+      tips.hidden = false;
+      feedback = [feedback, heading].filter(Boolean).join(' ');
+      if (result.kind === 'name' && result.spellingSuggestion) {
+        const spelling = result.spellingSuggestion;
+        const suggestion = document.createElement('button');
+        suggestion.type = 'button';
+        suggestion.className = 'button';
+        suggestion.textContent = 'Search for “' + spelling + '”';
+        suggestion.addEventListener('click', () => onSuggestion(spelling));
+        body.append(suggestion);
+        feedback += ' Try searching for ' + spelling + '.';
+      }
     }
 
     if (pagination) renderPage(result, pagination);
@@ -284,39 +300,42 @@ export function createRegistryView(
     prepareSearch() {
       reset();
       title.classList.add('visually-hidden');
-      showMessage('loading', 'Searching companies…', undefined, feedback);
     },
-    clearFeedback,
     revealResults(restoreFocus: boolean) {
       if (restoreFocus) title.focus({ preventScroll: true });
       const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
       section.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'instant' : 'smooth' });
     },
     loading(navigating = false, announceChange = true) {
+      if (!announceChange) {
+        window.clearTimeout(pendingAnnouncement);
+        announcement.textContent = '';
+        clearFeedback();
+      }
       section.hidden = false;
       const text = navigating ? 'Loading page…' : 'Searching companies…';
       records.setAttribute('aria-busy', 'true');
       message.hidden = true;
       if (navigating) pageLoading.hidden = false;
-      else showMessage('loading', text, undefined, feedback);
+      else if (announceChange) skeletons.hidden = false;
       if (announceChange) announce(text);
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
       section.hidden = false;
       clearFeedback();
       if (records.hidden) title.classList.add('visually-hidden');
-      const body = showMessage('error', 'Search is temporarily unavailable', 'Try again to reconnect.', feedback);
+      const body = showMessage('error', 'Search is temporarily unavailable.', undefined, feedback);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'button';
-      button.textContent = 'Retry search';
+      button.textContent = 'Retry';
       button.addEventListener('click', () => {
         if (document.activeElement === button) title.focus({ preventScroll: true });
         onRetry();
       });
       body.append(button);
       if (focusRetry) button.focus();
-      announce('Search is temporarily unavailable. Retry search.');
+      announce('Search is temporarily unavailable. Use Retry to try again.');
     },
   };
 }

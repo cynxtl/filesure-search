@@ -14,17 +14,14 @@ const autocomplete = createAutocomplete(form, query, (value, signal) =>
   fetchPage(new URLSearchParams({ q: value, page: '1' }), signal), searchFor);
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
-const landing = document.querySelectorAll<HTMLElement>('#landing-intro, #landing-examples');
+const landing = document.querySelectorAll<HTMLElement>('#landing-backdrop, #landing-intro, #landing-examples, #directory-strip');
 const compactTitle = document.querySelector<HTMLHeadingElement>('#search-title')!;
 const filterToolbar = document.querySelector<HTMLElement>('#search-filters')!;
-const controls = createFilterControls(() => searchChanged(), async (filters, signal) => {
-  const { facets } = await fetchPage(searchParams({ ...currentSearch(1), filters }), signal);
-  return facets;
-});
+const controls = createFilterControls(() => searchChanged());
 const view = createRegistryView(clearFilters, goToPage, searchFor);
 const typingDelay = 150;
 const feedbackDelay = 180;
-let ready = false;
+let optionsLoaded = false;
 let showingResults = false;
 let request: AbortController | undefined;
 let debounce: number | undefined;
@@ -50,22 +47,21 @@ function searchChanged(delay = 0, submit = false) {
   const valid = Boolean(current) && !tooLong && hasTerms;
 
   if (!current) showingResults = false;
-  if (submit && valid && ready) showingResults = true;
+  if (submit && valid) showingResults = true;
   const isLanding = !showingResults;
   for (const element of landing) element.hidden = !isLanding;
   compactTitle.hidden = isLanding;
   filterToolbar.hidden = isLanding;
-  submitSearch.disabled = !ready || !valid;
+  submitSearch.disabled = !valid;
   clearQuery.hidden = !query.value;
   if (current && !valid) query.setAttribute('aria-invalid', 'true');
   else query.removeAttribute('aria-invalid');
   queryNote.textContent = tooLong ? 'Enter up to ' + classified.maxLength + ' characters.'
     : current && !hasTerms ? 'Enter a company name or CIN.' : '';
   if (!current) controls.clear();
-  controls.setEnabled(ready && showingResults && valid);
+  controls.setEnabled(optionsLoaded && showingResults && valid);
   controls.updateFacets(undefined);
-  autocomplete.update(isLanding, ready && valid ? current : '');
-  if (!ready) return;
+  autocomplete.update(isLanding, valid ? current : '');
   if (isLanding) view.render({ kind: 'blank' });
   else if (tooLong) view.render(classified);
   else if (!valid) view.render({ kind: 'blank' });
@@ -94,7 +90,6 @@ function searchParams(input: ReturnType<typeof currentSearch>) {
 
 async function runSearch(input: ReturnType<typeof currentSearch>, navigating: boolean) {
   cancelSearch();
-  if (navigating) view.clearFeedback();
   view.loading(navigating, false);
   const active = document.activeElement;
   const controller = new AbortController();
@@ -105,8 +100,17 @@ async function runSearch(input: ReturnType<typeof currentSearch>, navigating: bo
     if (request === controller) view.loading(navigating);
   }, feedbackDelay);
   try {
-    const response = await fetchPage(params, controller.signal);
+    const [response, optionsResponse] = await Promise.all([
+      fetchPage(params, controller.signal),
+      optionsLoaded ? undefined : fetchPage(new URLSearchParams(), controller.signal),
+    ]);
     if (request !== controller) return;
+    if (optionsResponse) {
+      if (!optionsResponse.options) throw new Error('Search options missing.');
+      controls.setOptions(optionsResponse.options);
+      optionsLoaded = true;
+      controls.setEnabled(true);
+    }
     // A catalog update can remove the last page between two requests.
     if (input.page > 1 && input.page > response.pagination.totalPages) {
       void runSearch({ ...input, page: 1 }, navigating);
@@ -117,6 +121,7 @@ async function runSearch(input: ReturnType<typeof currentSearch>, navigating: bo
     if (navigating) view.revealResults(document.activeElement === active || document.activeElement === document.body);
   } catch {
     if (request === controller) {
+      controller.abort();
       view.loadError(() => { void runSearch(input, navigating); },
         navigating && (document.activeElement === active || document.activeElement === document.body));
     }
@@ -147,19 +152,6 @@ function clearFilters(keys: FilterKey[]) {
   searchChanged();
 }
 
-async function loadOptions() {
-  view.render({ kind: 'blank' });
-  try {
-    const { options } = await fetchPage(new URLSearchParams());
-    if (!options) throw new Error('Search options missing.');
-    controls.setOptions(options);
-    ready = true;
-    searchChanged();
-  } catch {
-    view.loadError(() => { void loadOptions(); }, false);
-  }
-}
-
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   focusSearchField();
@@ -178,4 +170,4 @@ for (const example of document.querySelectorAll<HTMLButtonElement>('[data-search
   example.addEventListener('click', () => searchFor(example.dataset.searchQuery!));
 }
 enableHeroParallax(document.querySelector<HTMLElement>('#hero-art')!);
-void loadOptions();
+searchChanged();

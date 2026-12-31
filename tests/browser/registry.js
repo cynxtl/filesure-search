@@ -6,9 +6,7 @@ async (page) => {
   const attach = (target) => ({
     query: target.locator('#query'),
     filterButton: target.locator('#toggle-state'),
-    sheetButton: target.locator('#open-filters'),
     statusButton: target.locator('#toggle-status'),
-    ready: () => target.locator('#state-options input').first().waitFor({ state: 'attached' }),
     state: target.locator('#state-options label').filter({ hasText: /^Maharashtra/ }).locator('input'),
     status: target.locator('#status-options').getByRole('checkbox', { name: /^Active/ }),
     records: target.locator('#records .record'),
@@ -48,12 +46,11 @@ async (page) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.reload();
   const desktop = attach(page);
-  await desktop.ready();
   assert(await desktop.filterButton.isDisabled() && await desktop.statusButton.isDisabled(), 'Blank filters are enabled');
   assert(!await page.getByRole('heading', { name: 'Results' }).isVisible(), 'Blank search shows results');
-  assert(await desktop.query.getAttribute('placeholder') === null
+  assert(await desktop.query.getAttribute('placeholder') === 'Company name or CIN'
     && await page.getByLabel('Company name or CIN', { exact: true }).count() === 1,
-    'Search has placeholder text or no accessible field label');
+    'Search is missing its placeholder or accessible field label');
   assert((await page.locator('#landing-examples button').allTextContents()).map((label) => label.trim()).join()
     === 'Manthan Agro,Everline Foods', 'Unexpected example pills');
   const landingHeadline = page.getByRole('heading', { name: 'Find the right company. Not just the right name.' });
@@ -61,15 +58,18 @@ async (page) => {
   await landingHeadline.waitFor();
   await artwork.waitFor();
   assert(!await desktop.filterButton.isVisible(), 'Landing shows a filter toolbar');
+  assert(await page.locator('#directory-strip li').count() === 3
+    && await page.locator('#directory-strip').isVisible() && await page.locator('#landing-backdrop').isVisible(),
+    'Landing is missing the directory information or backdrop');
+    assert(!await page.locator('.site-header').getByText(/fictional/i).count(), 'Dataset disclosure is in the landing header');
   await page.evaluate(() => document.fonts.ready);
   const headlineStyles = await landingHeadline.evaluate((headline) => ({
     family: getComputedStyle(headline).fontFamily,
     weights: [...headline.children].map((sentence) => getComputedStyle(sentence).fontWeight),
     styles: [...headline.children].map((sentence) => getComputedStyle(sentence).fontStyle),
-    fonts: [...document.fonts].filter((font) => font.family === 'Bodoni Moda' && font.status === 'loaded').length,
   }));
-  assert(headlineStyles.family.includes('Bodoni Moda') && headlineStyles.weights.join(',') === '600,600'
-    && headlineStyles.styles.join(',') === 'normal,italic' && headlineStyles.fonts === 2, 'Bodoni headline faces did not load');
+  assert(headlineStyles.family.startsWith('Georgia') && headlineStyles.weights.join(',') === '700,700'
+    && headlineStyles.styles.join(',') === 'normal,italic', 'Headline does not use Georgia Bold and Bold Italic');
   await artwork.locator('img').evaluate((image) => image.decode());
   const art = await artwork.boundingBox();
   const heading = await landingHeadline.boundingBox();
@@ -77,7 +77,7 @@ async (page) => {
   assert(art.x >= heading.x + heading.width && field.y >= art.y + art.height, 'Desktop hero rows are misaligned');
   assert(await artwork.getAttribute('aria-hidden') === 'true', 'Decorative art is exposed to assistive technology');
   const beforeMotion = await landingLayout(page);
-  await page.screenshot({ path: 'output/playwright/v21-final-hero-desktop.png' });
+  await page.screenshot({ path: 'output/playwright/directory-review-desktop.png' });
   await page.mouse.move(art.x + 10, art.y + 10);
   await page.waitForFunction(() => {
     const positions = [...document.querySelectorAll('.hero-layer')].map((layer) => getComputedStyle(layer).transform);
@@ -99,6 +99,8 @@ async (page) => {
     assert(await desktop.query.evaluate((input) => input === document.activeElement), 'Example did not focus search');
     assert(!await landingHeadline.isVisible() && !await artwork.isVisible(), 'Landing remains during search');
     await result();
+    assert(!await page.locator('#directory-strip').isVisible() && !await page.locator('#landing-backdrop').isVisible(),
+      'Landing decoration leaked into results');
     await page.getByRole('button', { name: 'Clear search' }).press('Enter');
     await landingHeadline.waitFor();
     assert(await desktop.query.evaluate((input) => input === document.activeElement), 'Clearing did not keep search focus');
@@ -161,18 +163,23 @@ async (page) => {
   assert(!await first.locator('.company-former').isVisible(), 'Card without a former name reserves space for it');
   const registrationLayout = (card) => card.evaluate((element) => {
     const facts = element.querySelector('.record-facts');
+    const identity = element.querySelector('.record-identity').getBoundingClientRect();
     const status = element.querySelector('.record-status').getBoundingClientRect();
-    const name = element.querySelector('.company-name').getBoundingClientRect();
+    const cin = element.querySelector('.record-cin-row').getBoundingClientRect();
+    const panel = facts.getBoundingClientRect();
+    const cells = [...facts.children];
     return {
-      facts: facts.children.length,
-      columns: new Set([...facts.children].map((fact) => fact.getBoundingClientRect().left)).size,
-      divider: getComputedStyle(facts).borderTopStyle,
-      statusOnRight: status.left >= name.right - 1,
+      cells: cells.length,
+      columns: new Set(cells.map((cell) => cell.getBoundingClientRect().left)).size,
+      dividers: getComputedStyle(cells[1]).borderInlineStartWidth === '1px'
+        && getComputedStyle(cells[2]).borderBlockStartWidth === '1px',
+      panelOnRight: panel.left >= identity.right,
+      statusBelowCin: status.top >= cin.bottom,
     };
   });
   const desktopCard = await registrationLayout(first);
-  assert(desktopCard.facts === 4 && desktopCard.columns === 4 && desktopCard.divider === 'solid'
-    && desktopCard.statusOnRight, 'Desktop card hierarchy or registration columns are incorrect');
+  assert(desktopCard.cells === 4 && desktopCard.columns === 2 && desktopCard.dividers
+    && desktopCard.panelOnRight && desktopCard.statusBelowCin, 'Desktop card hierarchy or registration grid is incorrect');
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
   const copyFirst = first.getByRole('button', { name: 'Copy CIN ' + cin });
@@ -290,7 +297,7 @@ async (page) => {
   const formerMatch = desktop.records.filter({ has: page.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }) });
   await formerMatch.first().waitFor();
   assert(await formerMatch.first().getByText(/Everline Foods Pvt Ltd/).count() === 1, 'Former name is repeated');
-  assert(await formerMatch.first().locator('.record-cin-row + .company-former').isVisible(), 'Former name is not directly below the CIN');
+  assert(await formerMatch.first().locator('.record-status + .company-former').isVisible(), 'Former name is missing from the company identity');
   await desktop.query.fill(cin);
   await page.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
   await desktop.filterButton.click();
@@ -305,7 +312,7 @@ async (page) => {
   assert((await desktop.cins()).includes(cin), 'Near CIN did not suggest the expected company');
   await desktop.query.fill('qzxv unrelated zz');
   await page.getByText('No companies match your search.', { exact: true }).first().waitFor();
-  assert(await page.locator('.empty-illustration').isVisible() && !await page.locator('#result-count').isVisible(),
+  assert(await page.locator('#result-message .result-illustration').isVisible() && !await page.locator('#result-count').isVisible(),
     'Empty results are missing artwork or show a redundant count');
   await page.screenshot({ path: 'output/playwright/v21-no-results-desktop.png' });
   assert(errors.length === 0, 'Live desktop flow logged browser errors: ' + errors.join('; '));
@@ -320,9 +327,8 @@ async (page) => {
       mobilePage.on('pageerror', (error) => errors.push(error.message));
       await mobilePage.goto(url);
       const mobile = attach(mobilePage);
-      await mobile.ready();
-      assert(await mobile.sheetButton.isDisabled() && !await mobile.filterButton.isVisible(),
-        'Blank mobile query exposes a desktop filter or enables the sheet');
+      assert(await mobile.filterButton.isDisabled() && await mobile.statusButton.isDisabled(),
+        'Blank mobile query enables a filter');
       const mobileArt = mobilePage.locator('#hero-art');
       await mobileArt.locator('img').evaluate((image) => image.decode());
       await mobilePage.evaluate(() => document.fonts.ready);
@@ -332,8 +338,8 @@ async (page) => {
       const buttonBox = await mobilePage.locator('#submit-search').boundingBox();
       assert(artBox.y + artBox.height <= introBox.y + 1 && introBox.y + introBox.height < searchBox.y,
         width + 'px illustration or description overlaps the search panel');
-      assert(buttonBox.width === searchBox.width && buttonBox.y >= searchBox.y + searchBox.height,
-        width + 'px Search button is not full width beneath the input');
+      assert(buttonBox.x >= searchBox.x + searchBox.width && Math.abs(buttonBox.y + buttonBox.height / 2 - searchBox.y - searchBox.height / 2) < 1,
+        width + 'px Search button is not beside the input');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth),
         width + 'px landing overflows the viewport');
       assert(await mobileArt.locator('.hero-layer').evaluateAll((layers) =>
@@ -347,16 +353,25 @@ async (page) => {
         exampleRows: new Set([...document.querySelectorAll('#landing-examples button')]
           .map((button) => button.getBoundingClientRect().top)).size,
       }));
-      assert(mobileTypography.headlineLines.join() === '2,2', width + 'px headline wrapping changed');
+      assert(mobileTypography.headlineLines.join() === '1,1', width + 'px headline is not exactly two lines');
       const heroTitleBox = await mobilePage.locator('.landing-title').boundingBox();
-      const center = (box) => box.y + box.height / 2;
-      assert(artBox.x >= heroTitleBox.x + heroTitleBox.width - 1 && Math.abs(center(artBox) - center(heroTitleBox)) < 1,
-        width + 'px artwork is not centred beside the headline');
-      assert(artBox.width >= width * 0.28 * 1.4 && artBox.width <= width * 0.28 * 1.5,
-        width + 'px artwork size increase is outside 40–50%');
+      const center = (box) => box.x + box.width / 2;
+      assert(artBox.y + artBox.height <= heroTitleBox.y && Math.abs(center(artBox) - center(heroTitleBox)) < 1,
+        width + 'px artwork is not centred above the headline');
+      const strip = mobilePage.locator('#directory-strip');
+      assert(await strip.locator('li').evaluateAll((items) =>
+        new Set(items.map((item) => item.getBoundingClientRect().y)).size === 3
+        && items.every((item) =>
+          item.querySelector('svg').getBoundingClientRect().right < item.querySelector('h2').getBoundingClientRect().left
+        )), width + 'px directory items are not stacked with their icons on the left');
+      assert((await strip.getByRole('heading').allInnerTexts()).join('|')
+        === 'Company profiles|Corporate information|Refine your search', width + 'px directory headings are incorrect');
+      assert((await strip.locator('p').allInnerTexts()).join('|')
+        === 'Registered and former names|CIN, dates and capital|Filter by state and status',
+        width + 'px mobile directory descriptions are incorrect');
       assert(buttonBox.y + buttonBox.height < 520, width + 'px search controls are unnecessarily low');
       assert(mobileTypography.exampleRows === 1, width + 'px examples do not fit on one row');
-      await mobilePage.screenshot({ path: 'output/playwright/v21-final-hero-' + width + '.png', fullPage: true });
+      await mobilePage.screenshot({ path: 'output/playwright/directory-masthead-' + width + '.png', fullPage: true });
       if (width === 320) {
         for (const [label, value] of [
           ['Manthan Agro', 'Manthan Agro Private Limited'],
@@ -377,47 +392,61 @@ async (page) => {
       await mobile.records.nth(0).getByText('Paid-up capital').waitFor();
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px cards overflow the viewport');
       await mobilePage.evaluate(() => window.scrollTo(0, 0));
-      await mobile.sheetButton.tap();
-      const sheet = mobilePage.getByRole('dialog', { name: 'Filters' });
-      await sheet.waitFor();
+      await mobile.filterButton.tap();
+      const sheet = mobilePage.locator('#filter-sheet');
+      await mobilePage.getByRole('dialog', { name: 'Filter by state' }).waitFor();
+      const submittedQuery = await mobile.query.inputValue();
+      assert(!await mobile.status.isVisible(), 'State sheet shows status options');
       assert(await mobilePage.locator('#close-filters').evaluate((button) => button === document.activeElement),
         'Sheet did not focus its Close button');
       assert(await mobilePage.evaluate(() => getComputedStyle(document.documentElement).overflowY === 'hidden'),
         'Sheet did not lock scrolling');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px sheet overflows');
       await mobile.state.check();
-      await sheet.getByRole('checkbox', { name: 'Active 0', exact: true }).waitFor();
-      await mobile.status.check();
       assert(await mobilePage.locator('#result-count').innerText() === '6 companies'
         && !await mobilePage.locator('#filter-chips').isVisible(), 'Draft edits changed committed results or chips');
       if (width === 320) {
-        await mobilePage.locator('#sheet-feedback').waitFor({ state: 'hidden' });
         await mobilePage.screenshot({ path: 'output/playwright/v2-filter-sheet-320.png' });
         await mobilePage.keyboard.press('Escape');
         await sheet.waitFor({ state: 'hidden' });
-        assert(await mobile.sheetButton.evaluate((button) => button === document.activeElement), 'Escape did not restore sheet trigger focus');
-        await mobile.sheetButton.tap();
-        assert(!await mobile.state.isChecked() && !await mobile.status.isChecked(), 'Escape kept uncommitted selections');
+        assert(await mobile.filterButton.evaluate((button) => button === document.activeElement), 'Escape did not restore sheet trigger focus');
+        await mobile.filterButton.tap();
+        assert(!await mobile.state.isChecked(), 'Escape kept uncommitted selections');
         await mobile.state.check();
         const box = await sheet.boundingBox();
         await mobilePage.touchscreen.tap(4, Math.max(1, box.y / 2));
         await sheet.waitFor({ state: 'hidden' });
-        await mobile.sheetButton.tap();
+        await mobile.filterButton.tap();
         assert(!await mobile.state.isChecked(), 'Backdrop dismissal kept an uncommitted selection');
         await mobile.state.check();
-        await mobile.status.check();
       }
       await sheet.getByRole('button', { name: 'Apply filters' }).tap();
-      await sheet.waitFor({ state: 'hidden' });
-      assert(await mobile.sheetButton.getAttribute('aria-label') === 'Filters, 2 selected', 'Mobile selection count is inaccurate');
-      assert(await mobilePage.evaluate(() => getComputedStyle(document.documentElement).overflowY !== 'hidden'), 'Sheet did not unlock scrolling');
-      await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).tap();
       await mobile.count('2 companies');
-      await mobile.sheetButton.tap();
-      assert(await mobile.state.isChecked(), 'Recovery cleared the wrong filter');
-      await sheet.getByRole('button', { name: 'Clear all' }).tap();
-      assert(!await mobile.state.isChecked() && await mobilePage.locator('#result-count').innerText() === '2 companies',
-        'Clear all changed the committed results before Apply');
+      await mobile.statusButton.tap();
+      await mobilePage.getByRole('dialog', { name: 'Filter by status' }).waitFor();
+      assert(!await mobile.state.isVisible(), 'Status sheet shows state options');
+      await sheet.getByRole('checkbox', { name: 'Active 0', exact: true }).waitFor();
+      await mobile.status.check();
+      await sheet.getByRole('button', { name: 'Apply filters' }).tap();
+      await sheet.waitFor({ state: 'hidden' });
+      await mobilePage.getByRole('button', { name: 'Clear status filter (2)' }).waitFor();
+      assert(await mobile.filterButton.getAttribute('aria-label') === 'State, Maharashtra'
+        && await mobile.statusButton.getAttribute('aria-label') === 'Status, Active'
+        && await mobile.query.inputValue() === submittedQuery, 'Applying status changed the state or query');
+      assert(await mobilePage.evaluate(() => getComputedStyle(document.documentElement).overflowY !== 'hidden'), 'Sheet did not unlock scrolling');
+
+      await mobile.statusButton.tap();
+      await sheet.getByRole('button', { name: 'Clear', exact: true }).tap();
+      assert(!await mobile.status.isChecked()
+        && await mobile.statusButton.getAttribute('aria-label') === 'Status, Active', 'Clear applied the draft before Apply filters');
+      await sheet.getByRole('button', { name: 'Apply filters' }).tap();
+      await mobile.count('2 companies');
+      assert(await mobile.filterButton.getAttribute('aria-label') === 'State, Maharashtra'
+        && await mobile.query.inputValue() === submittedQuery, 'Clearing status changed the state or query');
+
+      await mobile.filterButton.tap();
+      assert(await mobile.state.isChecked(), 'Clearing status removed the committed state');
+      await sheet.getByRole('button', { name: 'Clear', exact: true }).tap();
       await sheet.getByRole('button', { name: 'Close' }).tap();
       await sheet.waitFor({ state: 'hidden' });
       await mobile.count('2 companies');
@@ -450,7 +479,7 @@ async (page) => {
       await mobile.count('Showing 21–33 of 33 companies');
       assert(await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px pagination overflows');
       if (width === 320) {
-        await mobile.sheetButton.tap();
+        await mobile.statusButton.tap();
         await mobile.status.check();
         await sheet.getByRole('button', { name: 'Apply filters' }).tap();
         await mobile.count('18 companies');
@@ -462,7 +491,7 @@ async (page) => {
       await mobile.count('3 companies');
       await mobile.query.fill('Everline Fods');
       await mobilePage.getByText('Former name match: Everline Foods Pvt Ltd (close spelling)', { exact: true }).waitFor();
-      assert(await mobile.records.locator('.record-cin-row + .company-former').first().isVisible(), 'Former name is not directly below the mobile CIN');
+      assert(await mobile.records.locator('.record-status + .company-former').first().isVisible(), 'Former name is missing from the mobile company identity');
       await mobilePage.evaluate(() => window.scrollTo(0, 0));
       await mobilePage.screenshot({ path: 'output/playwright/v2-result-cards-' + width + '.png' });
       await mobile.query.fill(cin);
@@ -494,7 +523,7 @@ async (page) => {
       }
       await mobile.query.fill('qzxv unrelated zz');
       await mobilePage.getByText('No companies match your search.', { exact: true }).first().waitFor();
-      assert(await mobilePage.locator('.empty-illustration').isVisible()
+      assert(await mobilePage.locator('#result-message .result-illustration').isVisible()
         && await mobilePage.evaluate(() => document.documentElement.scrollWidth === innerWidth), width + 'px empty state overflows');
       if (width === 320) {
         await mobilePage.evaluate(() => window.scrollTo(0, 0));
@@ -522,7 +551,6 @@ async (page) => {
     };
   });
   await page.reload();
-  await desktop.ready();
   await desktop.query.fill('Manthan');
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
   await page.getByText('Searching companies…', { exact: true }).first().waitFor();
@@ -538,7 +566,6 @@ async (page) => {
   await page.getByRole('heading', { name: 'Exact CIN match' }).waitFor();
 
   await page.reload();
-  await desktop.ready();
   await desktop.query.fill('Manthan');
   await desktop.query.press('Enter');
   await page.locator('html[data-old-response="pending"]').waitFor({ state: 'attached' });
@@ -547,7 +574,7 @@ async (page) => {
   const isSecondPage = (endpoint) => endpoint.pathname === '/api/search' && endpoint.searchParams.get('page') === '2';
   await page.route(isSecondPage, (route) => route.fulfill({ status: 503, json: { error: 'Unavailable' } }), { times: 1 });
   await page.getByRole('button', { name: 'Page 2' }).click();
-  await page.getByText('Search is temporarily unavailable', { exact: true }).waitFor();
+  await page.getByText('Search is temporarily unavailable.', { exact: true }).waitFor();
   const indicator = page.locator('.results-heading #page-loading');
   assert((await desktop.cins()).length === 20
     && await page.getByRole('button', { name: 'Page 1' }).getAttribute('aria-current') === 'page'
@@ -560,7 +587,7 @@ async (page) => {
     await route.continue();
   }, { times: 1 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('button', { name: 'Retry search' }).press('Enter');
+  await page.getByRole('button', { name: 'Retry' }).press('Enter');
   await indicator.waitFor();
   assert(await indicator.evaluate((element) => getComputedStyle(element).animationName === 'none'),
     'Reduced motion did not stop the loading animation');
