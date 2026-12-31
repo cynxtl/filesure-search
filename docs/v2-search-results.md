@@ -18,6 +18,32 @@ The 23 standalone cases gained 23 correct spelling suggestions in v2. Suggestion
 
 Indexed and exhaustive ranking matched exactly on 3,229 original-catalog queries with 4,814 accepted hits, 130 queries at 10,000 records with 9,501 accepted hits, and 130 queries at 100,000 records with 98,124 accepted hits. The checks included result order, suggestions and filter diagnostics. The large-catalog results cover a fixed synthetic sample.
 
+## Guarded two-word correction
+
+This follow-up compares the pre-change v2 ranker with the guarded fallback on the same 600 records, 690 name fields and 38 core terms. The generator varies deletions, insertions, substitutions and swaps at three positions. Labels contain all CINs whose registered or former name includes the original words. Full recall counts recovered labeled CINs across the complete ranked result set. Suggestions are measured separately.
+
+| Generated cohort | Cases | Prior recall | Guarded recall |
+| --- | ---: | ---: | ---: |
+| Two-word queries, all edit combinations | 14,876 | 55.8% | 94.1% |
+| Two edited words with additional exact words | 7,486 | 76.1% | 97.9% |
+| Deletion plus swap in a two-word query | 930 | 60.3% | 93.7% |
+| Three edited words | 1,872 | 0% | 0% |
+
+The two-word cohort retained 100% precision against its generated labels and gained 183 suggestions whose follow-up results all matched those labels. The cohort with additional exact words gained 32 such suggestions. All 331 cases in the established relevance benchmark retained their results, order, and suggestions. The exploratory two-word swap sweep recovered 690/690 source CIN observations, up from 637/690 immediately before this change.
+
+The 55 established negatives and 432 generated cross-company negatives returned zero matches or suggestions. A stress test of overlapping spellings produced 80 negative intended cases with a plausible alternate phrase. The baseline already returned results for 36 of those cases. The fallback added zero automatic matches there and offered 44 suggestions that would be wrong under the absent intent. That ambiguity is why the suggested phrase requires a separate user action. These are controlled-query results on a small vocabulary. Real-world accuracy, broader vocabularies, and user intent remain unmeasured.
+
+The local PGlite parity run compared exhaustive ranking with the actual SQL indexes on 3,237 original-catalog queries and 138 queries against a 10,000-record synthetic catalog. It checked result order, spelling suggestions and filter diagnostics, including targeted ambiguity fixtures.
+
+Run the same generated sweep from the v2 worktree. An optional positional argument points to a prior ranker module exporting `createCompanySearch`. Keep its sibling imports available. With a baseline, the evaluator asserts that existing nonempty results and spelling suggestions are identical.
+
+```sh
+node scripts/evaluate-multiword-typos.mjs
+node scripts/evaluate-relevance.ts
+node scripts/evaluate-search.ts
+node scripts/verify-indexed-search.ts --local output/playwright/indexed-db/node_modules/@electric-sql/pglite 600 10000
+```
+
 ## Browser comparison on loopback
 
 Playwright ran both production builds on the same Windows machine using Chromium. Each version had ten fresh browser contexts for navigation to first usable `Manthan` results and 100 warm searches after ten warm-up searches. Warm input-to-results latency includes the 150 ms v2 debounce. Fresh contexts cleared browser cache. The local Postgres process was already running, so these fresh-browser runs are separate from Neon cold starts.
