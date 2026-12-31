@@ -6,6 +6,7 @@ import { createFilterControls, visibleFilters } from './filter-controls.ts';
 import { createRegistryView } from './registry-view.ts';
 import type { SearchResponse } from './search-api.ts';
 import { classifyCompanyQuery } from './search.ts';
+import { nameQueryGuidance } from './search-feedback.ts';
 
 const query = document.querySelector<HTMLInputElement>('#query')!;
 const form = document.querySelector<HTMLFormElement>('#search-form')!;
@@ -57,7 +58,7 @@ function searchChanged(delay = 0, submit = false) {
   if (current && !valid) query.setAttribute('aria-invalid', 'true');
   else query.removeAttribute('aria-invalid');
   queryNote.textContent = tooLong ? 'Enter up to ' + classified.maxLength + ' characters.'
-    : current && !hasTerms ? 'Enter a company name or CIN.' : '';
+    : current && !hasTerms ? nameQueryGuidance(current) ?? 'Enter a company name or CIN.' : '';
   if (!current) controls.clear();
   controls.setEnabled(optionsLoaded && showingResults && valid);
   controls.updateFacets(undefined);
@@ -117,7 +118,7 @@ async function runSearch(input: ReturnType<typeof currentSearch>, navigating: bo
       return;
     }
     controls.updateFacets(response.facets);
-    view.render(response.result, response.pagination);
+    view.render(response.result, response.pagination, input.query);
     if (navigating) view.revealResults(document.activeElement === active || document.activeElement === document.body);
   } catch {
     if (request === controller) {

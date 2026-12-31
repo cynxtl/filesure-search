@@ -4,6 +4,7 @@ import type { FilterKey, FilterDiagnostics, FilteredSearchResult } from './filte
 import type { NameMatch } from './search.ts';
 import type { SearchPagination } from './search-api.ts';
 import { filterLabels } from './filter-controls.ts';
+import { legalSuffixMismatchNote, nameQueryGuidance } from './search-feedback.ts';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
@@ -165,9 +166,11 @@ export function createRegistryView(
       former.classList.toggle('matched-former', matchedFormer);
       former.hidden = false;
     }
-    if (match?.field === 'current' && match.tier === 'fuzzy') {
+    const suffixNote = legalSuffixMismatchNote(match);
+    const close = match?.field === 'current' && match.tier === 'fuzzy';
+    if (close || suffixNote) {
       const note = fragment.querySelector<HTMLParagraphElement>('.match-note')!;
-      note.textContent = 'Close name match';
+      note.textContent = close ? (suffixNote ? 'Close name match. ' + suffixNote : 'Close name match') : suffixNote!;
       note.hidden = false;
     }
     return fragment;
@@ -217,7 +220,7 @@ export function createRegistryView(
     pages.hidden = false;
   }
 
-  function render(result: FilteredSearchResult, pagination?: SearchPagination) {
+  function render(result: FilteredSearchResult, pagination?: SearchPagination, query = '') {
     reset();
 
     if (result.kind === 'blank' || result.kind === 'too-long') {
@@ -274,7 +277,7 @@ export function createRegistryView(
     if (diagnostics.kind === 'no-candidates' && (result.kind === 'name' || result.kind === 'cin-suggestions')) {
       const heading = 'No companies match your search.';
       title.classList.add('visually-hidden');
-      const body = showMessage('empty', heading, 'Try a shorter company name, a former name or a full CIN.');
+      const body = showMessage('empty', heading, nameQueryGuidance(query) ?? 'Try a shorter company name, a former name or a full CIN.');
       tips.hidden = false;
       feedback = [feedback, heading].filter(Boolean).join(' ');
       if (result.kind === 'name' && result.spellingSuggestion) {

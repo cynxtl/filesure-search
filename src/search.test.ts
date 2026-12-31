@@ -110,6 +110,61 @@ describe('name search', () => {
     expect(nameMatches('Cedar zh pr', lookup)).toEqual([]);
   });
 
+  it('combines generated core typos with a compatible incomplete legal suffix', () => {
+    const privateNames = companies.filter(c => c.name.endsWith(' Private Limited'));
+    const publicNames = companies.filter(c => /(?<!Private) Limited$/.test(c.name));
+    const replacements = [(word: string) => word[0] + word.slice(2),
+      (word: string) => word[0] + 'q' + word.slice(2),
+      (word: string) => word[0] + word[2] + word[1] + word.slice(3)];
+    for (const [records, suffixes] of [[privateNames, ['pr', 'pri', 'priv', 'pvt lim']], [publicNames, ['li', 'lim']]] as const) {
+      const cases = records.filter(c => /^[A-Za-z]{6,} [A-Za-z]{4,} /.test(c.name)).slice(0, 12);
+      expect(cases).toHaveLength(12);
+      for (const { name, cin } of cases) {
+        const [first, second] = name.toLowerCase().split(' ');
+        for (const suffix of suffixes) for (const change of replacements) {
+          const edited = change(first);
+          if (edited === first) continue;
+          const query = edited + ' ' + second + ' ' + suffix;
+          const matches = nameMatches(query);
+          expect(matches.some(({ company, tier }) => company.cin === cin && tier === 'fuzzy'), query).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('keeps suffix fragments anchored, handles former names, and abstains on global typo ambiguity', () => {
+    const first = example('U12345DL2000PTC000001', 'River Services Limited', 'Manthan Agro Private Limited');
+    const duplicate = example('U12345DL2000PTC000002', 'Manthan Agro Private Limited');
+    const competing = example('U12345DL2000PLC000003', 'Mantban Logistics Limited');
+    const lookup = createCompanySearch([first, duplicate]);
+    expect(nameMatches('mnathan agro pri', lookup).map(({ company, field }) => [company.cin, field]))
+      .toEqual([[duplicate.cin, 'current'], [first.cin, 'former']]);
+    expect(nameMatches('manthan agro lim', lookup)).toEqual([]);
+    expect(nameMatches('mantxan agro pr', createCompanySearch([first, duplicate, competing]))).toEqual([]);
+    for (const query of ['pr', 'pri', 'priv', 'li', 'lim', 'pvt lim', 'mnathan pr', 'mnathan zqxvob pr']) {
+      expect(nameMatches(query, lookup), query).toEqual([]);
+    }
+  });
+
+  it('prefers compatible suffixes and marks a different registered suffix only when requested', () => {
+    const restricted = example('U12345DL2000PTC000001', 'Manthan Agro Private Limited');
+    const limited = example('U12345DL2000PLC000002', 'Manthan Agro Limited');
+    const lookup = createCompanySearch([restricted, limited]);
+    const [exact, different] = nameMatches('Manthan Agro Limited', lookup);
+    expect(exact.company.cin).toBe(limited.cin);
+    expect(exact.legalSuffixMismatch).toBeUndefined();
+    expect(different.legalSuffixMismatch).toEqual({ requested: 'limited', registered: 'private limited' });
+    expect(nameMatches('Manthan Agro', lookup).every(match => !match.legalSuffixMismatch)).toBe(true);
+    expect(nameMatches('Mnathan Agro Ltd', lookup).map(({ company }) => company.cin)).toEqual([limited.cin, restricted.cin]);
+    const renamed = example('U12345DL2000PTC000003', 'Cedar Agro Private Limited', 'Manthan Agro Limited');
+    expect(nameMatches('Manthan Agro Limited', createCompanySearch([renamed]))[0]).toMatchObject({
+      field: 'former', tier: 'exact', legalSuffixMismatch: { requested: 'limited', registered: 'private limited' },
+    });
+    const compatibleFormer = example('U12345DL2000PLC000004', 'Zinc Services Limited', 'Manthan Agro Limited');
+    expect(nameMatches('Manthan Agro Limited', createCompanySearch([renamed, compatibleFormer]))
+      .map(({ company }) => company.cin)).toEqual([compatibleFormer.cin, renamed.cin]);
+  });
+
   it('recovers adjacent transpositions with a supporting token', () => {
     expect(nameMatches('Kaveryia Trading')).toHaveLength(6);
     expect(nameMatches('Kaveryia Trading').every(({ tier }) => tier === 'fuzzy')).toBe(true);
@@ -317,6 +372,16 @@ describe('name search', () => {
 });
 
 describe('CIN search', () => {
+  it('normalizes legal separator positions in exact and near CINs from the catalog', () => {
+    const grouped = (cin: string) => cin.replace(/^(.{6})(.{2})(.{4})(.{3})(.{6})$/, '$1-$2-$3-$4-$5');
+    for (const { cin } of companies) {
+      expect(search(grouped(cin).toLowerCase())).toMatchObject({ kind: 'cin', exact: { cin }, suggestions: [] });
+    }
+    const edited = grouped(quillonCin).slice(0, -1);
+    expect(search(edited)).toMatchObject({ kind: 'cin', exact: null, suggestions: [{ cin: quillonCin }] });
+    expect(search('Indrayani-Packaging India Private Limited').kind).toBe('name');
+  });
+
   it('normalizes case and pasted whitespace and returns only the exact match', () => {
     expect(search('  u91543wb 1991ptc100411\n')).toMatchObject({
       kind: 'cin', exact: { cin: quillonCin }, suggestions: [],

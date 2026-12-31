@@ -10,11 +10,14 @@ const MAX_TWO_EDIT_MATCH_COST = 0.42;
 const MAX_TWO_EDIT_SUGGESTION_COST = 0.45;
 export const nameMatchTierOrder = { exact: 0, partial: 1, fuzzy: 2 } as const;
 
+type LegalSuffix = 'limited' | 'private limited';
+
 export interface NameMatch {
   company: Company;
   tier: keyof typeof nameMatchTierOrder;
   field: 'current' | 'former';
   matchedName: string;
+  legalSuffixMismatch?: { requested: LegalSuffix; registered: LegalSuffix };
 }
 
 export type SearchResult =
@@ -27,7 +30,7 @@ export interface NameForm {
   literal: string;
   normalized: string;
   tokens: string[];
-  legalSuffix: 'limited' | 'private limited' | null;
+  legalSuffix: LegalSuffix | null;
 }
 
 interface PreparedName extends NameForm {
@@ -70,14 +73,27 @@ export function normalizeName(value: string): NameForm {
 }
 
 // Query-time only. Indexed company names keep the same normalization.
-export function incompletePrivateSuffix(form: NameForm): NameForm | undefined {
+function completedLegalSuffix(form: NameForm): NameForm | undefined {
   if (form.legalSuffix) return undefined;
-  const split = form.normalized.lastIndexOf(' ');
-  if (split < 0) return undefined;
-  const fragment = form.normalized.slice(split + 1);
-  if (fragment.length < 2 || !'private'.startsWith(fragment)) return undefined;
-  const completed = normalizeName(form.normalized.slice(0, split) + ' private');
-  return completed.tokens.some((token) => token.length >= MIN_ANCHOR_LENGTH) ? completed : undefined;
+  const words = form.normalized.split(' ');
+  const fragment = words.pop()!;
+  if (fragment.length < 2) return undefined;
+  const hasPrivate = words.at(-1) === 'private' || words.at(-1) === 'pvt';
+  if ('limited'.startsWith(fragment)) {
+    if (hasPrivate) words.pop();
+    return normalizeName([...words, hasPrivate ? 'private limited' : 'limited'].join(' '));
+  }
+  if (!hasPrivate && 'private'.startsWith(fragment)) return normalizeName([...words, 'private limited'].join(' '));
+  return undefined;
+}
+
+export function incompleteLegalSuffix(form: NameForm): NameForm | undefined {
+  const completed = completedLegalSuffix(form);
+  return completed?.tokens.some((token) => token.length >= MIN_ANCHOR_LENGTH) ? completed : undefined;
+}
+
+export function isLegalSuffixOnly(form: NameForm): boolean {
+  return Boolean(form.legalSuffix && !form.tokens.length) || completedLegalSuffix(form)?.tokens.length === 0;
 }
 
 function prepareName(original: string, field: NameMatch['field']): PreparedName {
@@ -169,26 +185,37 @@ function nameEvidence(query: NameForm, name: PreparedName, tier: NameMatch['tier
 }
 
 function matchName(
-  query: NameForm, name: PreparedName, alternatives: Map<string, TokenMatches>, privateSuffixPrefix: boolean,
+  query: NameForm, name: PreparedName, alternatives: Map<string, TokenMatches>, suffixFragment: boolean,
 ): Evidence | null {
-  if (privateSuffixPrefix && name.legalSuffix !== 'private limited') return null;
-  if (!privateSuffixPrefix && query.normalized === name.normalized) {
+  if (suffixFragment && name.legalSuffix !== query.legalSuffix) return null;
+  if (!suffixFragment && query.normalized === name.normalized) {
     return nameEvidence(query, name, 'exact', query.tokens.length);
   }
   if (name.tokens.length < query.tokens.length) return null;
 
   const available = new Set(name.tokens);
   let hasExactAnchor = false;
+  let hasFourLetterAnchor = false;
   const remaining = query.tokens.filter((token) => {
     if (!available.delete(token)) return true;
     if (token.length >= MIN_ANCHOR_LENGTH) hasExactAnchor = true;
+    if (token.length >= MIN_SHORT_TYPO_LENGTH) hasFourLetterAnchor = true;
     return false;
   });
   const exactTokens = query.tokens.length - remaining.length;
-  if (privateSuffixPrefix && !hasExactAnchor) return null;
   const words = [...available];
-  if (fitsPrefixes(remaining, words, alternatives)) return nameEvidence(query, name, 'partial', exactTokens);
-  if (!privateSuffixPrefix && fitsOneTypo(remaining, words, alternatives, hasExactAnchor)) return nameEvidence(query, name, 'fuzzy', exactTokens);
+  if ((!suffixFragment || hasExactAnchor) && fitsPrefixes(remaining, words, alternatives)) {
+    return nameEvidence(query, name, 'partial', exactTokens);
+  }
+  if (suffixFragment) {
+    const [typed] = remaining;
+    if (!hasFourLetterAnchor || remaining.length !== 1 || typed.length < MIN_ANCHOR_LENGTH) return null;
+    const choices = alternatives.get(typed);
+    if (choices?.prefixes.size || choices?.typos.size !== 1) return null;
+    const [word] = choices.typos;
+    return word.length >= MIN_ANCHOR_LENGTH && available.has(word) ? nameEvidence(query, name, 'fuzzy', exactTokens) : null;
+  }
+  if (fitsOneTypo(remaining, words, alternatives, hasExactAnchor)) return nameEvidence(query, name, 'fuzzy', exactTokens);
   return null;
 }
 
@@ -319,8 +346,10 @@ function correctOneWordTwice(tokens: string[], vocabulary: Set<string>): { typed
   return replacement ? { typed, replacement } : null;
 }
 
-function rankNames(prepared: PreparedCompany[], scoreName: (name: PreparedName) => Evidence | null): NameMatch[] {
-  const ranked: { match: NameMatch; evidence: Evidence }[] = [];
+function rankNames(
+  prepared: PreparedCompany[], requested: LegalSuffix | null, scoreName: (name: PreparedName) => Evidence | null,
+): NameMatch[] {
+  const ranked: { match: NameMatch; evidence: Evidence; registeredSuffixMatches: boolean }[] = [];
   for (const { company, names } of prepared) {
     let best: { name: PreparedName; evidence: Evidence } | undefined;
     for (const name of names) {
@@ -330,15 +359,16 @@ function rankNames(prepared: PreparedCompany[], scoreName: (name: PreparedName) 
       }
     }
     if (best) {
-      ranked.push({
-        match: { company, tier: best.evidence.tier, field: best.name.field, matchedName: best.name.original },
-        evidence: best.evidence,
-      });
+      const match: NameMatch = { company, tier: best.evidence.tier, field: best.name.field, matchedName: best.name.original };
+      const registered = names[0].legalSuffix;
+      if (requested && registered && registered !== requested) match.legalSuffixMismatch = { requested, registered };
+      ranked.push({ match, evidence: best.evidence, registeredSuffixMatches: requested !== null && requested === registered });
     }
   }
 
   // Stable sort preserves the catalog order for equal evidence.
-  ranked.sort((left, right) => compareEvidence(left.evidence, right.evidence));
+  ranked.sort((left, right) => compareEvidence(left.evidence, right.evidence) ||
+    Number(right.registeredSuffixMatches) - Number(left.registeredSuffixMatches));
   return ranked.map(({ match }) => match);
 }
 
@@ -358,7 +388,14 @@ export function classifyCompanyQuery(input: string): ClassifiedQuery {
   if (!query) return { kind: 'blank' };
   if (query.length > MAX_QUERY_LENGTH) return { kind: 'too-long', maxLength: MAX_QUERY_LENGTH };
 
-  const cin = query.replace(/\s/gu, '').replace(/[a-z]/g, (letter) => letter.toUpperCase());
+  let cin = query.replace(/\s/gu, '').replace(/[a-z]/g, (letter) => letter.toUpperCase());
+  // Interpret hyphens as separators only at the conventional CIN group boundaries.
+  const groups = cin.split('-');
+  const lengths = [6, 2, 4, 3, 6];
+  if (groups.length === lengths.length && groups.every((group) => /^[A-Z0-9]+$/.test(group)) &&
+      groups.reduce((distance, group, index) => distance + Math.abs(group.length - lengths[index]), 0) <= 1) {
+    cin = groups.join('');
+  }
   if (Math.abs(cin.length - CIN_SHAPE.length) <= 1) {
     const shape = cinShape(cin);
     if (shape === CIN_SHAPE || isOneEditApart(shape, CIN_SHAPE)) {
@@ -370,19 +407,19 @@ export function classifyCompanyQuery(input: string): ClassifiedQuery {
 }
 
 function rankPreparedNames(
-  nameQuery: NameForm, prepared: PreparedCompany[], vocabulary: Set<string>, privateSuffixPrefix = false,
+  nameQuery: NameForm, prepared: PreparedCompany[], vocabulary: Set<string>, suffixFragment = false,
 ): Extract<SearchResult, { kind: 'name' }> {
-  if (nameQuery.tokens.length === 0) return { kind: 'name', matches: [] };
+  if (nameQuery.tokens.length === 0 || isLegalSuffixOnly(nameQuery)) return { kind: 'name', matches: [] };
 
   // Assign longer prefixes first, so a shorter prefix can still match the other word.
   const typedOrder = nameQuery.tokens;
   const tokens = [...typedOrder].sort((left, right) => right.length - left.length || compareText(left, right));
   nameQuery = { ...nameQuery, tokens };
   const alternatives = findTokenMatches(nameQuery.tokens, vocabulary);
-  const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives, privateSuffixPrefix));
-  if (matches.length || privateSuffixPrefix) return { kind: 'name', matches };
+  const matches = rankNames(prepared, nameQuery.legalSuffix, (name) => matchName(nameQuery, name, alternatives, suffixFragment));
+  if (matches.length || suffixFragment) return { kind: 'name', matches };
 
-  const rankCorrected = (tokens: string[], unchangedTokenCount: number) => rankNames(prepared, (name) =>
+  const rankCorrected = (tokens: string[], unchangedTokenCount: number) => rankNames(prepared, nameQuery.legalSuffix, (name) =>
     tokens.every((token) => name.tokens.includes(token))
       ? nameEvidence(nameQuery, name, 'fuzzy', unchangedTokenCount)
       : null,
@@ -416,7 +453,7 @@ function rankPreparedNames(
   }
 
   // Leave trailing legal fragments to the existing indexed suffix fallback.
-  const guarded = incompletePrivateSuffix(nameQuery)
+  const guarded = incompleteLegalSuffix(nameQuery)
     ? null : guardedTwoEdits(typedOrder, vocabulary, alternatives, prepared);
   if (!guarded) return { kind: 'name', matches };
   if (guarded.suggestOnly) {
@@ -427,9 +464,9 @@ function rankPreparedNames(
 }
 
 export function rankCompanyNames(
-  form: NameForm, companies: readonly Company[], vocabulary: Set<string>, privateSuffixPrefix = false,
+  form: NameForm, companies: readonly Company[], vocabulary: Set<string>, suffixFragment = false,
 ): Extract<SearchResult, { kind: 'name' }> {
-  return rankPreparedNames(form, [...companies].sort(compareCompanies).map(prepareCompany), vocabulary, privateSuffixPrefix);
+  return rankPreparedNames(form, [...companies].sort(compareCompanies).map(prepareCompany), vocabulary, suffixFragment);
 }
 
 export function createCompanySearch(companies: readonly Company[]): (query: string) => SearchResult {
@@ -447,7 +484,7 @@ export function createCompanySearch(companies: readonly Company[]): (query: stri
     const query = classifyCompanyQuery(input);
     if (query.kind === 'name') {
       const result = rankPreparedNames(query.form, prepared, vocabulary);
-      const fallback = result.matches.length ? undefined : incompletePrivateSuffix(query.form);
+      const fallback = result.matches.length || result.spellingSuggestion ? undefined : incompleteLegalSuffix(query.form);
       return fallback ? rankPreparedNames(fallback, prepared, vocabulary, true) : result;
     }
     if (query.kind !== 'cin') return query;

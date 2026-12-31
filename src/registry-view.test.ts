@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { FilterDiagnostics } from './filters.ts';
 import { recoveryMessage } from './registry-view.ts';
+import { nameQueryGuidance } from './search-feedback.ts';
 
 const diagnostics: FilterDiagnostics = {
   kind: 'all-hidden', totalCount: 0, visibleCount: 0, hiddenCount: 0, hiddenByTier: {}, recoveries: [],
@@ -22,4 +23,12 @@ it.each([
 
 it('keeps the hidden exact CIN notice distinct from possible matches', () => {
   expect(recoveryMessage('cin-exact', diagnostics)).toBe('Your filters hide the exact CIN match.');
+});
+
+it('offers relevant guidance for short terms and suffix-only searches without changing validation', () => {
+  expect(nameQueryGuidance('a')).toBe('Enter more of the company name or use the full CIN.');
+  for (const suffix of ['pr', 'priv', 'li', 'lim', 'Pvt. Lim.', 'Private Limited']) {
+    expect(nameQueryGuidance(suffix)).toBe('Add a distinctive part of the company name before the legal suffix.');
+  }
+  for (const query of ['A & B', 'Girnr', '', 'x'.repeat(161)]) expect(nameQueryGuidance(query)).toBeUndefined();
 });

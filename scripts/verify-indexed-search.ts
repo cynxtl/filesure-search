@@ -20,6 +20,7 @@ const original = parseCompanies(source.toString('utf8')).companies;
 
 const specialQueries = [
   ' ', 'x'.repeat(161), '!!', 'limited', 'man', 'Manthan', 'Manthan Argo', 'Everline Fods',
+  'Mnathan Agro pr', 'manhtan agro pr', 'Manthan Agro Limited', 'a', 'pr', 'Pvt Lim', 'Girnr', 'Udayn',
   'mnthan argo', 'mnthan axgro', 'mqnthan aqrgo', 'Eerline Foxods Coastal', 'Mnathan argo', 'Eevrline fodos', 'Mnathan argo zqxvob', 'Fodo argo',
   'Bluepeak Inrfa India Private Limited', 'Manthn', 'Kaveryia Tradnig', 'xmantha', 'xmantha Trading',
   'U91543WB1991PTC10041\0', 'Kaveriya Trading Private Limited', 'Amberland Trading Limited', 'xamberlan Trading',
@@ -184,10 +185,30 @@ async function checkTrigram(session: SqlSession, compareLabeled: boolean) {
   console.log({ experiment: 'Default trigram', queries: queries.length, accepted, recovered, identical });
 }
 
+function groupedCin(cin: string): string {
+  return [cin.slice(0, 6), cin.slice(6, 8), cin.slice(8, 12), cin.slice(12, 15), cin.slice(15)].join('-');
+}
+
+function suffixQueries(companies: Company[]): string[] {
+  const forms = companies.flatMap(({ name, formerName }) => [name, formerName].flatMap((value) => {
+    if (!value) return [];
+    const form = normalizeName(value);
+    return form.legalSuffix && form.tokens[0]?.length >= 6 && form.tokens[1]?.length >= 4 ? [form] : [];
+  }));
+  return sample(forms, 30).flatMap(({ tokens, legalSuffix }) => {
+    const [brand, ...rest] = tokens;
+    const fragments = legalSuffix === 'private limited' ? ['pr', 'pri', 'priv', 'pvt lim'] : ['li', 'lim'];
+    return [brand, brand[0] + brand.slice(2), brand[0] + 'q' + brand.slice(2),
+      brand[0] + brand[2] + brand[1] + brand.slice(3)]
+      .flatMap((word) => fragments.map((suffix) => [word, ...rest, suffix].join(' ')));
+  });
+}
+
 function originalQueries(all: boolean) {
   const records = all ? original : sample(original, 12);
   return [
-    ...specialQueries, ...records.flatMap(({ name, formerName, cin }) => [name, formerName ?? name, cin, ...cinTypos(cin)]),
+    ...specialQueries, ...records.flatMap(({ name, formerName, cin }) => [name, formerName ?? name, cin, groupedCin(cin), ...cinTypos(cin)]),
+    ...sample(records, 20).map(({ cin }) => groupedCin(cin).slice(0, -1)), ...suffixQueries(records),
     ...relevanceCases(original).filter((_, i) => all || i % 12 === 0).map(({ query }) => query),
   ];
 }
@@ -196,7 +217,7 @@ function syntheticQueries(companies: Company[]) {
   const rare = companies.slice(600).filter(({ name }) => name.startsWith('Vela'));
   const aliases = companies.slice(600).filter(({ formerName }) => formerName);
   return [
-    ...specialQueries, 'Trading', 'Terranova Trading', 'Corvell', 'Corvellaaf Logistics', 'Omnicrest',
+    ...specialQueries, ...suffixQueries(sample(companies, 80)), 'Trading', 'Terranova Trading', 'Corvell', 'Corvellaaf Logistics', 'Omnicrest',
     ...sample(rare, 12).flatMap(({ name, cin }) => {
       const [brand] = name.split(' ');
       return [name, cin, brand.slice(0, -2), name.replace(brand, brand.slice(0, -2) + 'xz'),

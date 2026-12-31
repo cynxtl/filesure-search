@@ -1,6 +1,6 @@
 import { CIN_SHAPE, cinShape, compareCompanies, type Company } from '../companies.ts';
 import { isWithinTwoEdits } from '../edit-distance.ts';
-import { classifyCompanyQuery, incompletePrivateSuffix, rankCompanyNames, type NameForm, type SearchResult } from '../search.ts';
+import { classifyCompanyQuery, incompleteLegalSuffix, isLegalSuffixOnly, rankCompanyNames, type NameForm, type SearchResult } from '../search.ts';
 import { transaction, type SqlSession } from './sql-session.ts';
 
 const companyColumns =
@@ -82,11 +82,11 @@ function possibleTermKeys(tokens: readonly string[]): string[] {
   return [...keys];
 }
 
-async function retrieveNames(session: SqlSession, form: NameForm, privateSuffixPrefix = false) {
+async function retrieveNames(session: SqlSession, form: NameForm, suffixFragment = false) {
   const single = form.tokens.length === 1;
   const minPrefix = single ? 4 : 3;
   const minTypo = single ? 6 : 4;
-  const typoTokens = privateSuffixPrefix ? [] : form.tokens.filter((token) => token.length >= minTypo);
+  const typoTokens = form.tokens.filter((token) => token.length >= minTypo);
   const request = form.tokens.map((token) => ({ token, prefix: token.length >= minPrefix }));
   const { rows } = await session.query(indexedSearchSql.vocabulary, [
     JSON.stringify(request), possibleTermKeys(typoTokens),
@@ -100,7 +100,7 @@ async function retrieveNames(session: SqlSession, form: NameForm, privateSuffixP
     const term = String(value);
     for (const { token, prefix } of request) {
       if (term === token || (prefix && term.startsWith(token)) ||
-          (!privateSuffixPrefix && token.length >= minTypo && term.length >= 4 && isWithinTwoEdits(token, term))) {
+          (token.length >= minTypo && term.length >= 4 && isWithinTwoEdits(token, term))) {
         vocabulary.add(term);
         alternatives.push({ token, term });
       }
@@ -112,19 +112,19 @@ async function retrieveNames(session: SqlSession, form: NameForm, privateSuffixP
   const candidates = await session.query(indexedSearchSql.companies, [
     form.normalized, JSON.stringify(alternatives), form.tokens.length,
   ]);
-  return rankCompanyNames(form, readCompanies(candidates.rows), vocabulary, privateSuffixPrefix);
+  return rankCompanyNames(form, readCompanies(candidates.rows), vocabulary, suffixFragment);
 }
 
 /** Use a dedicated session so every lookup sees the same catalog snapshot. */
 export async function searchIndexed(session: SqlSession, input: string): Promise<SearchResult> {
   const query = classifyCompanyQuery(input);
   if (query.kind === 'blank' || query.kind === 'too-long') return query;
-  if (query.kind === 'name' && !query.form.tokens.length) return { kind: 'name', matches: [] };
+  if (query.kind === 'name' && (!query.form.tokens.length || isLegalSuffixOnly(query.form))) return { kind: 'name', matches: [] };
 
   return transaction<SearchResult>(session, async () => {
     if (query.kind === 'name') {
       const result = await retrieveNames(session, query.form);
-      const fallback = result.matches.length ? undefined : incompletePrivateSuffix(query.form);
+      const fallback = result.matches.length || result.spellingSuggestion ? undefined : incompleteLegalSuffix(query.form);
       return fallback ? retrieveNames(session, fallback, true) : result;
     }
     // An exact CIN must satisfy the database constraint. Keep malformed input out of text parameters.

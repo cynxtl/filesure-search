@@ -1,15 +1,17 @@
 import type { Company } from './companies.ts';
 import type { SearchResponse } from './search-api.ts';
+import { legalSuffixMismatchNote, nameQueryGuidance } from './search-feedback.ts';
 
 const suggestionLimit = 5;
 const debounceDelay = 150;
 const feedbackDelay = 180;
 
-function suggestionRows(result: SearchResponse['result']): { company: Company; former?: string | null }[] {
+function suggestionRows(result: SearchResponse['result']): { company: Company; former?: string | null; suffixNote?: string }[] {
   if (result.kind === 'name') {
-    return result.matches.slice(0, suggestionLimit).map(({ company, field }) => ({
-      company,
-      former: field === 'former' ? company.formerName : undefined,
+    return result.matches.slice(0, suggestionLimit).map((match) => ({
+      company: match.company,
+      former: match.field === 'former' ? match.company.formerName : undefined,
+      suffixNote: legalSuffixMismatchNote(match),
     }));
   }
   if (result.kind === 'cin-exact' && result.company) return [{ company: result.company }];
@@ -74,7 +76,7 @@ export function createAutocomplete(
     const possibleCin = result.kind === 'cin-suggestions';
     if (!rows.length) {
       spelling = result.kind === 'name' ? result.spellingSuggestion ?? '' : '';
-      feedback('No company suggestions.');
+      feedback(nameQueryGuidance(value) ?? 'No company suggestions.');
       if (spelling) {
         spellingButton.textContent = 'Search for “' + spelling + '”';
         spellingButton.hidden = false;
@@ -83,7 +85,7 @@ export function createAutocomplete(
       return;
     }
     const fragment = document.createDocumentFragment();
-    for (const [index, { company, former }] of rows.entries()) {
+    for (const [index, { company, former, suffixNote }] of rows.entries()) {
       const option = document.createElement('li');
       option.id = 'company-suggestion-' + index;
       option.setAttribute('role', 'option');
@@ -105,11 +107,12 @@ export function createAutocomplete(
       details.className = 'suggestion-details';
       details.append(cin, state, companyStatus);
       option.append(name, details);
-      if (former) {
-        const match = document.createElement('span');
-        match.className = 'suggestion-former';
-        match.textContent = 'Former name match: ' + former;
-        option.append(match);
+      for (const text of [former ? 'Former name match: ' + former : undefined, suffixNote]) {
+        if (!text) continue;
+        const detail = document.createElement('span');
+        detail.className = 'suggestion-former';
+        detail.textContent = text;
+        option.append(detail);
       }
       option.addEventListener('mousedown', (event) => event.preventDefault());
       option.addEventListener('click', () => select(company.cin));
