@@ -73,3 +73,13 @@ it('recovers a private suffix fragment through indexed core postings in one snap
   const postingReads = db.query.mock.calls.filter(([sql]) => sql.includes('company_name_terms'));
   expect(postingReads.map(([, params]) => params?.[2])).toEqual([2, 1]);
 });
+
+it('uses the length-filtered vocabulary path without packing quadratic keys for a long token', async () => {
+  const db = sessionWithCompany();
+  const token = 'abcdefghijklmnopqrstuvwxyz'.repeat(5);
+  expect(await searchIndexed(db, token)).toEqual({ kind: 'name', matches: [] });
+  const lookup = db.query.mock.calls.find(([sql]) => sql.includes('search_term_keys'));
+  expect(lookup?.[0]).toContain('eligible_long_tokens');
+  expect(lookup?.[1]?.[1]).toEqual([]);
+  expect(JSON.parse(String(lookup?.[1]?.[2]))).toEqual([{ token, edits: 2 }]);
+});

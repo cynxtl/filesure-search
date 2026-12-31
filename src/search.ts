@@ -111,6 +111,14 @@ function compareEvidence(left: Evidence, right: Evidence): number {
     left.extraTokens - right.extraTokens || field;
 }
 
+export function nameTokenEditBudget(tokens: string[], token: string, suffixFragment = false): number {
+  const single = tokens.length === 1;
+  if (token.length < (single ? 6 : MIN_SHORT_TYPO_LENGTH)) return 0;
+  const canUseTwo = single ? token.length >= 7 : token.length >= MIN_FALLBACK_WORD_LENGTH &&
+    tokens.some((other) => other !== token && other.length >= MIN_ANCHOR_LENGTH);
+  return !suffixFragment && canUseTwo ? 2 : 1;
+}
+
 function findTokenMatches(query: string[], vocabulary: Set<string>): Map<string, TokenMatches> {
   const single = query.length === 1;
   const prefixMinimum = single ? 4 : 3;

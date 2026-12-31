@@ -22,10 +22,17 @@ const handler = createSearchHandler((input) => {
   pending = next.then(() => undefined, () => undefined);
   return next;
 });
-const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.woff2': 'font/woff2' };
+const { headers: rules } = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8')) as {
+  headers: { source: string; headers: { key: string; value: string }[] }[];
+};
+const securityHeaders = Object.fromEntries(rules.find((rule) => rule.source === '/(.*)')!.headers
+  .map(({ key, value }) => [key, value]));
+const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 for (const [port, directory] of [[4180, v1Dist], [4181, 'dist']] as const) {
   const root = resolve(directory);
   createServer(async (req, res) => {
+    if (port === 4181) for (const [key, value] of Object.entries(securityHeaders)) res.setHeader(key, value);
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1:' + port);
       if (port === 4181 && url.pathname === '/api/search') {

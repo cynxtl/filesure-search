@@ -3,6 +3,13 @@ import { validDate } from '../filters.ts';
 import { MAX_QUERY_LENGTH } from '../search.ts';
 import { searchSorts, type SearchSort, type SearchRequest, type SearchResponse } from '../search-api.ts';
 
+export interface SearchFailure {
+  requestId: string;
+  category: 'timeout' | 'cancelled' | 'search_failed';
+  status: 503;
+  durationMs: number;
+}
+
 type Search = (request: SearchRequest, signal: AbortSignal) => Promise<SearchResponse>;
 
 function parseRequest(url: URL): SearchRequest | null {
@@ -44,14 +51,18 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
 }
 
-export function createSearchHandler(search: Search, timeoutMs = 8_000) {
+export function createSearchHandler(search: Search, timeoutMs = 8_000, report?: (event: SearchFailure) => void) {
   return async (request: Request): Promise<Response> => {
+    const requestId = crypto.randomUUID();
+    const started = performance.now();
+    const response = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+      json(body, status, { ...headers, 'x-request-id': requestId });
     if (request.method !== 'GET') {
-      return json({ error: 'Method not allowed.' }, 405, { allow: 'GET' });
+      return response({ error: 'Method not allowed.' }, 405, { allow: 'GET' });
     }
     const input = parseRequest(new URL(request.url));
     if (!input) {
-      return json({ error: 'Invalid search parameters.' }, 400);
+      return response({ error: 'Invalid search parameters.' }, 400);
     }
 
     const controller = new AbortController();
@@ -64,9 +75,11 @@ export function createSearchHandler(search: Search, timeoutMs = 8_000) {
     });
     try {
       signal.throwIfAborted();
-      return json(await Promise.race([search(input, signal), aborted]));
+      return response(await Promise.race([search(input, signal), aborted]));
     } catch {
-      return json({ error: 'Search is temporarily unavailable. Try again.' }, 503, { 'retry-after': '1' });
+      const category = request.signal.aborted ? 'cancelled' : controller.signal.aborted ? 'timeout' : 'search_failed';
+      report?.({ requestId, category, status: 503, durationMs: Math.round(performance.now() - started) });
+      return response({ error: 'Search is temporarily unavailable. Try again.' }, 503, { 'retry-after': '1' });
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener('abort', onAbort);

@@ -28,6 +28,8 @@ V1 gives quick repeat searches after transferring its full snapshot. V2 transfer
 
 Warm selective lookups at 100,000 local rows remained inexpensive. A selective query containing a common word still scanned tens of thousands of posting entries. Broad terms caused much more database and ranking work because facets and recovery cover all accepted records. The deletion-key table and indexes accounted for most of the local catalog storage at the larger scales. See [benchmark results](v2-search-results.md) for timings, storage, and workload limits.
 
+The [phase 3 review](v2-phase-3-review.md) documents the connection and index experiments, bounded key generation, response reuse, and security policies.
+
 ## Hosting and rollback
 
 Deploy v2 to a separate Vercel project. Set the pooled `DATABASE_URL` as a sensitive server-side variable and pin `NEON_DEVELOPMENT_ENDPOINT` to the independently verified endpoint ID. Keep the Node.js major version and function region pinned by the repository configuration. TypeScript rewrites source imports to `.js` when Vercel emits the server function.

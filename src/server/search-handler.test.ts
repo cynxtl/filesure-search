@@ -103,3 +103,22 @@ it('accepts only the expected pooled TLS role and compute', () => {
   }
   expect(() => validateRuntimeUrl(url, 'ep-other')).toThrow();
 });
+
+it('logs only safe failure metadata and returns the same request identifier', async () => {
+  const events: unknown[] = [];
+  const handler = createSearchHandler(async () => { throw new Error('sensitive internal connection detail'); },
+    1000, (event) => events.push(event));
+  const reply = await handler(read('q=private-query'));
+  expect(reply.status).toBe(503);
+  const id = reply.headers.get('x-request-id');
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(events).toEqual([{ requestId: id, category: 'search_failed', status: 503, durationMs: expect.any(Number) }]);
+  expect(JSON.stringify(events)).not.toMatch(/private-query|sensitive|connection detail/);
+});
+
+it('distinguishes a deadline from backend failures', async () => {
+  const events: unknown[] = [];
+  const handler = createSearchHandler(() => new Promise(() => {}), 1, (event) => events.push(event));
+  expect((await handler(read('q=Manthan'))).status).toBe(503);
+  expect(events).toMatchObject([{ category: 'timeout', status: 503 }]);
+});

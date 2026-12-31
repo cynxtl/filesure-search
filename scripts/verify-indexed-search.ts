@@ -252,6 +252,7 @@ async function runLocal(modulePath: string, sizes: string[]) {
       if (size === 600) {
         await checkGlobalAmbiguity(target);
         await checkTransposedPairAmbiguity(target);
+        await checkLongTokenRetrieval(target);
       }
     } finally {
       await target.close();
@@ -290,6 +291,23 @@ async function checkTransposedPairAmbiguity(target: SqlSession) {
     await compare(target, companies, queries);
     await target.query('RESET ROLE');
   }
+}
+
+async function checkLongTokenRetrieval(target: SqlSession) {
+  const long = 'Aureliaquaternionsprototypingandregistrygroup';
+  const companies = [
+    { ...original[0], name: long + ' Bombay Private Limited', formerName: null },
+    { ...original[1], formerName: 'Echovisionmultidisciplinaryregistryorganisation Coastal Limited' },
+  ];
+  await replaceCatalog(target, prepareCatalog(Buffer.from(catalogCsv(companies))));
+  await target.query('SET ROLE filesure_runtime');
+  await compare(target, companies, [
+    long, long + ' Bombay Private Limited', long.slice(0, -1),
+    long.replace('quaternions', 'quaternioms') + ' Bombay pr',
+    'Echovisionmultidisciplinaryregistryorganisaton Coastal lim',
+    long.slice(0, -2) + 'xz', 'abcdefghijklmnopqrstuvwxyz'.repeat(5), 'x'.repeat(160),
+  ]);
+  await target.query('RESET ROLE');
 }
 
 const [, , mode, ...args] = process.argv;

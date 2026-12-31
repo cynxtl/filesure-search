@@ -1,6 +1,6 @@
 import { CIN_SHAPE, cinShape, compareCompanies, type Company } from '../companies.ts';
-import { isWithinTwoEdits } from '../edit-distance.ts';
-import { classifyCompanyQuery, incompleteLegalSuffix, isLegalSuffixOnly, rankCompanyNames, type NameForm, type SearchResult } from '../search.ts';
+import { isOneEditApart, isWithinTwoEdits } from '../edit-distance.ts';
+import { classifyCompanyQuery, incompleteLegalSuffix, isLegalSuffixOnly, MAX_QUERY_LENGTH, nameTokenEditBudget, rankCompanyNames, type NameForm, type SearchResult } from '../search.ts';
 import { transaction, type SqlSession } from './sql-session.ts';
 
 const companyColumns =
@@ -32,6 +32,25 @@ export const indexedSearchSql = {
     ') AS company',
   ].join(' '),
 };
+
+// Large key sets use catalog lengths from the same snapshot before generating any keys.
+export const lengthFilteredVocabularySql = indexedSearchSql.vocabulary + ' ' + [
+  'UNION SELECT posting.term FROM (',
+  'WITH vocabulary_lengths AS MATERIALIZED (SELECT DISTINCT char_length(term) AS length FROM filesure.search_terms),',
+  'eligible_long_tokens AS MATERIALIZED (',
+  'SELECT token, edits FROM jsonb_to_recordset($3::jsonb) AS q(token text, edits integer)',
+  'WHERE EXISTS (SELECT 1 FROM vocabulary_lengths AS v WHERE abs(v.length - char_length(token)) <= edits)',
+  ')',
+  'SELECT DISTINCT keys.key FROM eligible_long_tokens AS q CROSS JOIN LATERAL (',
+  'SELECT key FROM filesure.term_deletion_keys(q.token) WHERE q.edits = 2',
+  'UNION ALL SELECT q.token WHERE q.edits = 1',
+  'UNION ALL SELECT left(q.token, i - 1) || substr(q.token, i + 1)',
+  'FROM generate_series(1, char_length(q.token)) AS i WHERE q.edits = 1',
+  ') AS keys',
+  ') AS eligible_keys CROSS JOIN LATERAL (',
+  'SELECT term FROM filesure.search_term_keys WHERE key = eligible_keys.key OFFSET 0',
+  ') AS posting',
+].join(' ');
 
 function readCompanies(rows: Record<string, unknown>[]): Company[] {
   return rows.map((row) => ({
@@ -66,15 +85,15 @@ function cinNeighbors(cin: string): string[] {
 
 // One or two edits imply a shared key after at most two deletions from each word.
 // An adjacent swap needs only one deletion to recover the same subsequence.
-function possibleTermKeys(tokens: readonly string[]): string[] {
+function possibleTermKeys(tokens: { token: string; edits: number }[]): string[] {
   const keys = new Set<string>();
-  for (const token of tokens) {
+  for (const { token, edits } of tokens) {
     const chars = [...token];
     keys.add(token);
     for (let i = 0; i < chars.length; i++) {
       const before = chars.slice(0, i).join('');
       keys.add(before + chars.slice(i + 1).join(''));
-      for (let j = i + 1; j < chars.length; j++) {
+      for (let j = i + 1; edits === 2 && j < chars.length; j++) {
         keys.add(before + chars.slice(i + 1, j).join('') + chars.slice(j + 1).join(''));
       }
     }
@@ -85,12 +104,22 @@ function possibleTermKeys(tokens: readonly string[]): string[] {
 async function retrieveNames(session: SqlSession, form: NameForm, suffixFragment = false) {
   const single = form.tokens.length === 1;
   const minPrefix = single ? 4 : 3;
-  const minTypo = single ? 6 : 4;
-  const typoTokens = form.tokens.filter((token) => token.length >= minTypo);
-  const request = form.tokens.map((token) => ({ token, prefix: token.length >= minPrefix }));
-  const { rows } = await session.query(indexedSearchSql.vocabulary, [
-    JSON.stringify(request), possibleTermKeys(typoTokens),
-  ]);
+  const request = form.tokens.map((token) => ({ token, prefix: token.length >= minPrefix,
+    edits: nameTokenEditBudget(form.tokens, token, suffixFragment) }));
+  const localKeys = [];
+  const longTokens = [];
+  for (const item of request) {
+    if (!item.edits) continue;
+    const length = [...item.token].length;
+    const edits = item.edits;
+    const keyCount = 1 + length + (edits === 2 ? length * (length - 1) / 2 : 0);
+    // Bound the size of per-token key batches sent from JS. Longer tokens remain eligible.
+    if (keyCount > MAX_QUERY_LENGTH) longTokens.push({ token: item.token, edits });
+    else localKeys.push(item);
+  }
+  const params: unknown[] = [JSON.stringify(request), possibleTermKeys(localKeys)];
+  if (longTokens.length) params.push(JSON.stringify(longTokens));
+  const { rows } = await session.query(longTokens.length ? lengthFilteredVocabularySql : indexedSearchSql.vocabulary, params);
 
   // The deletion index is a superset. Validate edit distance before visiting postings.
   // Keep this vocabulary global, including terms whose companies fail the posting join.
@@ -98,9 +127,9 @@ async function retrieveNames(session: SqlSession, form: NameForm, suffixFragment
   const alternatives: { token: string; term: string }[] = [];
   for (const { term: value } of rows) {
     const term = String(value);
-    for (const { token, prefix } of request) {
+    for (const { token, prefix, edits } of request) {
       if (term === token || (prefix && term.startsWith(token)) ||
-          (token.length >= minTypo && term.length >= 4 && isWithinTwoEdits(token, term))) {
+          (term.length >= 4 && (edits === 1 ? isOneEditApart(token, term) : edits === 2 && isWithinTwoEdits(token, term)))) {
         vocabulary.add(term);
         alternatives.push({ token, term });
       }

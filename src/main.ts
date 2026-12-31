@@ -13,8 +13,7 @@ const query = document.querySelector<HTMLInputElement>('#query')!;
 const form = document.querySelector<HTMLFormElement>('#search-form')!;
 const submitSearch = document.querySelector<HTMLButtonElement>('#submit-search')!;
 const homeLink = document.querySelector<HTMLAnchorElement>('#home-link')!;
-const autocomplete = createAutocomplete(form, query, (value, signal) =>
-  fetchPage(new URLSearchParams({ q: value, page: '1' }), signal), searchFor);
+const autocomplete = createAutocomplete(form, query, fetchSuggestions, searchFor);
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
 const landing = document.querySelectorAll<HTMLElement>('#landing-backdrop, #landing-intro, #landing-examples, #directory-strip');
@@ -24,18 +23,33 @@ const controls = createFilterControls(applyFilters);
 const view = createRegistryView(clearFilters, goToPage, searchFor);
 const typingDelay = 150;
 const feedbackDelay = 180;
+const responseReuseMs = 5_000;
 type Options = NonNullable<SearchResponse['options']>;
 let options: Options | undefined;
 let pendingOptions: Promise<void> | undefined;
 let showingResults = false;
 let request: { key: string; controller: AbortController } | undefined;
 let debounce: number | undefined;
-let rendered: { key: string; response: SearchResponse } | undefined;
+type RecentResponse = { key: string; response: SearchResponse; receivedAt: number };
+let rendered: RecentResponse | undefined;
+let landingPreview: RecentResponse | undefined;
 
 async function fetchPage(params: URLSearchParams, signal?: AbortSignal): Promise<SearchResponse> {
   const response = await fetch(import.meta.env.BASE_URL + 'api/search?' + params, { signal });
   if (!response.ok) throw new Error('Search request failed.');
   return response.json() as Promise<SearchResponse>;
+}
+
+async function fetchSuggestions(value: string, signal: AbortSignal): Promise<SearchResponse> {
+  const response = await fetchPage(new URLSearchParams({ q: value, page: '1' }), signal);
+  if (!signal.aborted) {
+    landingPreview = { key: historyKey({ query: value, filters: {}, page: 1 }), response, receivedAt: performance.now() };
+  }
+  return response;
+}
+
+function freshResponse(entry: RecentResponse | undefined, key: string): SearchResponse | undefined {
+  return entry?.key === key && performance.now() - entry.receivedAt <= responseReuseMs ? entry.response : undefined;
 }
 
 function loadOptions(): Promise<void> {
@@ -103,6 +117,7 @@ function resetToLanding() {
   cancelSearch();
   showingResults = false;
   rendered = undefined;
+  landingPreview = undefined;
   query.value = '';
   controls.restore({});
   controls.updateFacets(undefined);
@@ -115,14 +130,15 @@ function currentSearch(page = 1): SearchLocation {
   return { query: query.value.trim(), filters: controls.filters(), page };
 }
 
-function scheduleSearch(input: SearchLocation, navigating = false, delay = 0) {
+function scheduleSearch(input: SearchLocation, navigating = false, delay = 0, preview?: RecentResponse) {
   const key = historyKey(input);
   if (request?.key === key) return;
   cancelSearch();
-  if (rendered?.key === key) {
+  const cached = freshResponse(rendered, key);
+  if (cached) {
     view.resumeResults();
-    controls.updateFacets(rendered.response.facets);
-    autocomplete.show(input.query, rendered.response.result);
+    controls.updateFacets(cached.facets);
+    autocomplete.show(input.query, cached.result);
     return;
   }
   if (delay) {
@@ -130,11 +146,11 @@ function scheduleSearch(input: SearchLocation, navigating = false, delay = 0) {
     debounce = window.setTimeout(() => { void runSearch(input, navigating); }, delay);
   } else {
     if (!navigating) view.prepareSearch();
-    void runSearch(input, navigating);
+    void runSearch(input, navigating, preview);
   }
 }
 
-async function runSearch(input: SearchLocation, navigating: boolean) {
+async function runSearch(input: SearchLocation, navigating: boolean, preview?: RecentResponse) {
   view.loading(navigating, false);
   const active = document.activeElement;
   const controller = new AbortController();
@@ -158,7 +174,8 @@ async function runSearch(input: SearchLocation, navigating: boolean) {
     }
     const params = searchLocationParams(input);
     params.set('page', String(input.page));
-    const [response] = await Promise.all([fetchPage(params, controller.signal), loadOptions()]);
+    const reused = freshResponse(preview, key);
+    const [response] = await Promise.all([reused ?? fetchPage(params, controller.signal), loadOptions()]);
     if (request !== current) return;
     syncControls();
 
@@ -170,7 +187,7 @@ async function runSearch(input: SearchLocation, navigating: boolean) {
       return;
     }
 
-    rendered = { key, response };
+    rendered = { key, response, receivedAt: reused && preview ? preview.receivedAt : performance.now() };
     controls.updateFacets(response.facets);
     view.render(response.result, response.pagination, input.query);
     autocomplete.show(input.query, response.result);
@@ -195,6 +212,7 @@ function editQuery() {
     return;
   }
   const valid = syncControls();
+  if (!showingResults) landingPreview = undefined;
   autocomplete.update(true, valid ? current : '', showingResults);
   if (!showingResults) return;
   if (!valid) {
@@ -207,12 +225,14 @@ function editQuery() {
 
 function submitCurrent() {
   if (!isValidSearchQuery(query.value)) return;
+  const preview = showingResults ? undefined : landingPreview;
+  landingPreview = undefined;
   showingResults = true;
   const input = currentSearch();
   autocomplete.update(false, '');
   syncControls();
   writeHistory(input);
-  scheduleSearch(input);
+  scheduleSearch(input, false, 0, preview);
 }
 
 function applyFilters() {
