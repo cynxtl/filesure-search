@@ -2,30 +2,35 @@ import './styles.css';
 import { createAutocomplete } from './autocomplete.ts';
 import { enableHeroParallax } from './hero-parallax.ts';
 import type { FilterKey } from './filters.ts';
-import { createFilterControls, visibleFilters } from './filter-controls.ts';
+import { createFilterControls, visibleFilters, type Selections } from './filter-controls.ts';
 import { createRegistryView } from './registry-view.ts';
 import type { SearchResponse } from './search-api.ts';
 import { classifyCompanyQuery } from './search.ts';
 import { nameQueryGuidance } from './search-feedback.ts';
+import { isValidSearchQuery, readSearchLocation, searchLocationParams, type SearchLocation } from './search-location.ts';
 
 const query = document.querySelector<HTMLInputElement>('#query')!;
 const form = document.querySelector<HTMLFormElement>('#search-form')!;
 const submitSearch = document.querySelector<HTMLButtonElement>('#submit-search')!;
+const homeLink = document.querySelector<HTMLAnchorElement>('#home-link')!;
 const autocomplete = createAutocomplete(form, query, (value, signal) =>
   fetchPage(new URLSearchParams({ q: value, page: '1' }), signal), searchFor);
 const queryNote = document.querySelector<HTMLParagraphElement>('#query-note')!;
 const clearQuery = document.querySelector<HTMLButtonElement>('#clear-query')!;
 const landing = document.querySelectorAll<HTMLElement>('#landing-backdrop, #landing-intro, #landing-examples, #directory-strip');
-const compactTitle = document.querySelector<HTMLHeadingElement>('#search-title')!;
+const compactTitle = document.querySelector<HTMLElement>('#search-title')!;
 const filterToolbar = document.querySelector<HTMLElement>('#search-filters')!;
-const controls = createFilterControls(() => searchChanged());
+const controls = createFilterControls(applyFilters);
 const view = createRegistryView(clearFilters, goToPage, searchFor);
 const typingDelay = 150;
 const feedbackDelay = 180;
-let optionsLoaded = false;
+type Options = NonNullable<SearchResponse['options']>;
+let options: Options | undefined;
+let pendingOptions: Promise<void> | undefined;
 let showingResults = false;
-let request: AbortController | undefined;
+let request: { key: string; controller: AbortController } | undefined;
 let debounce: number | undefined;
+let rendered: { key: string; response: SearchResponse } | undefined;
 
 async function fetchPage(params: URLSearchParams, signal?: AbortSignal): Promise<SearchResponse> {
   const response = await fetch(import.meta.env.BASE_URL + 'api/search?' + params, { signal });
@@ -33,107 +38,210 @@ async function fetchPage(params: URLSearchParams, signal?: AbortSignal): Promise
   return response.json() as Promise<SearchResponse>;
 }
 
+function loadOptions(): Promise<void> {
+  if (options) return Promise.resolve();
+  pendingOptions ??= fetchPage(new URLSearchParams()).then(({ options: data }) => {
+    if (!data) throw new Error('Search options missing.');
+    options = data;
+    controls.setOptions(data);
+  }).finally(() => { pendingOptions = undefined; });
+  return pendingOptions;
+}
+
+function availableFilters(filters: Selections): Selections {
+  if (!options) return filters;
+  const catalog = { state: options.states, status: options.statuses };
+  const selected: Selections = {};
+  for (const key of visibleFilters) {
+    const matches = filters[key]?.filter((value) => catalog[key].includes(value));
+    if (matches?.length) selected[key] = matches;
+  }
+  return selected;
+}
+
+function historyKey(input?: SearchLocation): string {
+  return searchLocationParams(input).toString();
+}
+
+function writeHistory(input: SearchLocation | undefined, replace = false) {
+  const url = new URL(location.href);
+  url.search = historyKey(input);
+  if (!input) url.hash = '';
+  if (url.href === location.href) return;
+  if (replace) history.replaceState(null, '', url);
+  else history.pushState(null, '', url);
+}
+
+function replaceCurrentSearch(previous: SearchLocation, next: SearchLocation) {
+  if (historyKey(readSearchLocation(location.search)) === historyKey(previous)) writeHistory(next, true);
+}
+
 function cancelSearch() {
   clearTimeout(debounce);
-  request?.abort();
+  request?.controller.abort();
   request = undefined;
 }
 
-function searchChanged(delay = 0, submit = false) {
-  cancelSearch();
+function syncControls() {
   const current = query.value.trim();
   const classified = classifyCompanyQuery(current);
   const tooLong = classified.kind === 'too-long';
-  const hasTerms = classified.kind !== 'name' || classified.form.tokens.length > 0;
-  const valid = Boolean(current) && !tooLong && hasTerms;
-
-  if (!current) showingResults = false;
-  if (submit && valid) showingResults = true;
-  const isLanding = !showingResults;
-  for (const element of landing) element.hidden = !isLanding;
-  compactTitle.hidden = isLanding;
-  filterToolbar.hidden = isLanding;
+  const valid = classified.kind === 'cin' || (classified.kind === 'name' && classified.form.tokens.length > 0);
+  for (const element of landing) element.hidden = showingResults;
+  compactTitle.hidden = filterToolbar.hidden = !showingResults;
   submitSearch.disabled = !valid;
   clearQuery.hidden = !query.value;
   if (current && !valid) query.setAttribute('aria-invalid', 'true');
   else query.removeAttribute('aria-invalid');
   queryNote.textContent = tooLong ? 'Enter up to ' + classified.maxLength + ' characters.'
-    : current && !hasTerms ? nameQueryGuidance(current) ?? 'Enter a company name or CIN.' : '';
-  if (!current) controls.clear();
-  controls.setEnabled(optionsLoaded && showingResults && valid);
-  controls.updateFacets(undefined);
-  autocomplete.update(isLanding, valid ? current : '');
-  if (isLanding) view.render({ kind: 'blank' });
-  else if (tooLong) view.render(classified);
-  else if (!valid) view.render({ kind: 'blank' });
-  else {
-    view.prepareSearch();
-    const input = currentSearch(1);
-    debounce = window.setTimeout(() => { void runSearch(input, false); }, delay);
-  }
+    : current && !valid ? nameQueryGuidance(current) ?? 'Enter a company name or CIN.' : '';
+  controls.setEnabled(Boolean(options) && showingResults && valid);
+  return valid;
 }
 
-function currentSearch(page: number) {
-  return {
-    query: query.value.trim(),
-    filters: controls.filters(),
-    page,
-  };
-}
-
-function searchParams(input: ReturnType<typeof currentSearch>) {
-  const params = new URLSearchParams({ q: input.query, page: String(input.page) });
-  for (const key of visibleFilters) {
-    for (const value of input.filters[key] ?? []) params.append(key, value);
-  }
-  return params;
-}
-
-async function runSearch(input: ReturnType<typeof currentSearch>, navigating: boolean) {
+function resetToLanding() {
   cancelSearch();
+  showingResults = false;
+  rendered = undefined;
+  query.value = '';
+  controls.restore({});
+  controls.updateFacets(undefined);
+  autocomplete.update(true, '');
+  syncControls();
+  view.render({ kind: 'blank' });
+}
+
+function currentSearch(page = 1): SearchLocation {
+  return { query: query.value.trim(), filters: controls.filters(), page };
+}
+
+function scheduleSearch(input: SearchLocation, navigating = false, delay = 0) {
+  const key = historyKey(input);
+  if (request?.key === key) return;
+  cancelSearch();
+  if (rendered?.key === key) {
+    view.resumeResults();
+    controls.updateFacets(rendered.response.facets);
+    autocomplete.show(input.query, rendered.response.result);
+    return;
+  }
+  if (delay) {
+    view.prepareSearch();
+    debounce = window.setTimeout(() => { void runSearch(input, navigating); }, delay);
+  } else {
+    if (!navigating) view.prepareSearch();
+    void runSearch(input, navigating);
+  }
+}
+
+async function runSearch(input: SearchLocation, navigating: boolean) {
   view.loading(navigating, false);
   const active = document.activeElement;
   const controller = new AbortController();
-  request = controller;
-  const params = searchParams(input);
-
+  const current = { key: historyKey(input), controller };
+  request = current;
   const loading = window.setTimeout(() => {
-    if (request === controller) view.loading(navigating);
+    if (request === current) view.loading(navigating);
   }, feedbackDelay);
+
   try {
-    const [response, optionsResponse] = await Promise.all([
-      fetchPage(params, controller.signal),
-      optionsLoaded ? undefined : fetchPage(new URLSearchParams(), controller.signal),
-    ]);
-    if (request !== controller) return;
-    if (optionsResponse) {
-      if (!optionsResponse.options) throw new Error('Search options missing.');
-      controls.setOptions(optionsResponse.options);
-      optionsLoaded = true;
-      controls.setEnabled(true);
+    // Shared links may name unknown facets. Validate them before sending the first search.
+    if (!options && visibleFilters.some((key) => input.filters[key]?.length)) await loadOptions();
+    if (request !== current) return;
+    const next = { ...input, filters: availableFilters(input.filters) };
+    const key = historyKey(next);
+    if (key !== current.key) {
+      replaceCurrentSearch(input, next);
+      controls.restore(next.filters);
+      current.key = key;
+      input = next;
     }
-    // A catalog update can remove the last page between two requests.
+    const params = searchLocationParams(input);
+    params.set('page', String(input.page));
+    const [response] = await Promise.all([fetchPage(params, controller.signal), loadOptions()]);
+    if (request !== current) return;
+    syncControls();
+
+    // A catalog update can remove the last page between requests.
     if (input.page > 1 && input.page > response.pagination.totalPages) {
-      void runSearch({ ...input, page: 1 }, navigating);
+      const first = { ...input, page: 1 };
+      replaceCurrentSearch(input, first);
+      void runSearch(first, navigating);
       return;
     }
+
+    rendered = { key, response };
     controls.updateFacets(response.facets);
     view.render(response.result, response.pagination, input.query);
+    autocomplete.show(input.query, response.result);
     if (navigating) view.revealResults(document.activeElement === active || document.activeElement === document.body);
   } catch {
-    if (request === controller) {
+    if (request === current) {
       controller.abort();
       view.loadError(() => { void runSearch(input, navigating); },
         navigating && (document.activeElement === active || document.activeElement === document.body));
     }
   } finally {
     clearTimeout(loading);
-    if (request === controller) request = undefined;
+    if (request === current) request = undefined;
   }
 }
 
+function editQuery() {
+  const current = query.value.trim();
+  if (!current && showingResults) {
+    writeHistory(undefined);
+    resetToLanding();
+    return;
+  }
+  const valid = syncControls();
+  autocomplete.update(true, valid ? current : '', showingResults);
+  if (!showingResults) return;
+  if (!valid) {
+    cancelSearch();
+    view.pauseSearch();
+    return;
+  }
+  scheduleSearch(currentSearch(), false, typingDelay);
+}
+
+function submitCurrent() {
+  if (!isValidSearchQuery(query.value)) return;
+  showingResults = true;
+  const input = currentSearch();
+  autocomplete.update(false, '');
+  syncControls();
+  writeHistory(input);
+  scheduleSearch(input);
+}
+
+function applyFilters() {
+  if (!showingResults || !isValidSearchQuery(query.value)) return;
+  submitCurrent();
+}
+
 function goToPage(page: number) {
-  void runSearch(currentSearch(page), true);
+  const input = currentSearch(page);
+  autocomplete.update(false, '');
+  writeHistory(input);
+  scheduleSearch(input, true);
+}
+
+function restoreLocation() {
+  const input = readSearchLocation(location.search);
+  if (!input) {
+    writeHistory(undefined, true);
+    resetToLanding();
+    return;
+  }
+  input.filters = availableFilters(input.filters);
+  writeHistory(input, true);
+  showingResults = true;
+  query.value = input.query;
+  controls.restore(input.filters);
+  autocomplete.update(false, '');
+  syncControls();
+  scheduleSearch(input);
 }
 
 function focusSearchField() {
@@ -144,31 +252,39 @@ function focusSearchField() {
 function searchFor(value: string) {
   query.value = value;
   focusSearchField();
-  searchChanged(0, true);
+  submitCurrent();
 }
 
 function clearFilters(keys: FilterKey[]) {
   controls.clear(keys);
   controls.focus(keys[0]);
-  searchChanged();
+  applyFilters();
 }
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   focusSearchField();
-  searchChanged(0, true);
+  submitCurrent();
 });
 query.addEventListener('input', (event) => {
-  if (!(event instanceof InputEvent) || !event.isComposing) searchChanged(typingDelay);
+  if (!(event instanceof InputEvent) || !event.isComposing) editQuery();
 });
-query.addEventListener('compositionend', () => searchChanged(typingDelay));
+query.addEventListener('compositionend', editQuery);
 clearQuery.addEventListener('click', () => {
-  query.value = '';
+  writeHistory(undefined);
+  resetToLanding();
   focusSearchField();
-  searchChanged();
+});
+homeLink.addEventListener('click', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button !== 0) return;
+  event.preventDefault();
+  writeHistory(undefined);
+  resetToLanding();
+  window.scrollTo(0, 0);
 });
 for (const example of document.querySelectorAll<HTMLButtonElement>('[data-search-query]')) {
   example.addEventListener('click', () => searchFor(example.dataset.searchQuery!));
 }
+window.addEventListener('popstate', restoreLocation);
 enableHeroParallax(document.querySelector<HTMLElement>('#hero-art')!);
-searchChanged();
+restoreLocation();

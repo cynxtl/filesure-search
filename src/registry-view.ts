@@ -43,6 +43,7 @@ export function createRegistryView(
 ) {
   const section = document.querySelector<HTMLElement>('.results-section')!;
   const title = document.querySelector<HTMLHeadingElement>('#results-title')!;
+  const previous = document.querySelector<HTMLElement>('#results-update')!;
   const pageLoading = document.querySelector<HTMLElement>('#page-loading')!;
   const count = document.querySelector<HTMLParagraphElement>('#result-count')!;
   const announcement = document.querySelector<HTMLParagraphElement>('#announcement')!;
@@ -106,11 +107,28 @@ export function createRegistryView(
     records.removeAttribute('aria-busy');
   }
 
+  function resumeResults() {
+    window.clearTimeout(pendingAnnouncement);
+    clearFeedback();
+    previous.hidden = true;
+    pages.inert = notice.inert = false;
+  }
+
+  function showPrevious(updating: boolean) {
+    if (records.hidden) return false;
+    previous.hidden = false;
+    previous.textContent = updating ? 'Updating search. Showing previous results.' : 'Showing previous results.';
+    pages.inert = notice.inert = true;
+    if (updating) records.setAttribute('aria-busy', 'true');
+    else records.removeAttribute('aria-busy');
+    return true;
+  }
+
   function reset() {
     window.clearTimeout(pendingAnnouncement);
     announcement.textContent = '';
     section.hidden = false;
-    clearFeedback();
+    resumeResults();
     title.textContent = 'Results';
     title.classList.remove('visually-hidden');
     count.hidden = true;
@@ -301,9 +319,18 @@ export function createRegistryView(
   return {
     render,
     prepareSearch() {
+      clearFeedback();
+      if (showPrevious(true)) return;
       reset();
       title.classList.add('visually-hidden');
     },
+    pauseSearch() {
+      clearFeedback();
+      window.clearTimeout(pendingAnnouncement);
+      if (showPrevious(false)) announce('Showing previous results.');
+      else render({ kind: 'blank' });
+    },
+    resumeResults,
     revealResults(restoreFocus: boolean) {
       if (restoreFocus) title.focus({ preventScroll: true });
       const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -316,17 +343,18 @@ export function createRegistryView(
         clearFeedback();
       }
       section.hidden = false;
-      const text = navigating ? 'Loading page…' : 'Searching companies…';
+      const text = navigating ? 'Loading page…' : previous.hidden ? 'Searching companies…' : previous.textContent!;
       records.setAttribute('aria-busy', 'true');
       message.hidden = true;
       if (navigating) pageLoading.hidden = false;
-      else if (announceChange) skeletons.hidden = false;
+      else if (previous.hidden && announceChange) skeletons.hidden = false;
       if (announceChange) announce(text);
     },
     loadError(onRetry: () => void, focusRetry: boolean) {
       section.hidden = false;
       clearFeedback();
       if (records.hidden) title.classList.add('visually-hidden');
+      else if (!previous.hidden) showPrevious(false);
       const body = showMessage('error', 'Search is temporarily unavailable.', undefined, feedback);
       const button = document.createElement('button');
       button.type = 'button';

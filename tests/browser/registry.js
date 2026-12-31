@@ -20,14 +20,12 @@ async (page) => {
     }));
 
   async function checkDropdown(target, baseline) {
-    const [field, dropdown, button] = await target.evaluate(() =>
-      ['.search-field', '#company-suggestions', '#submit-search'].map((selector) =>
+    const [bar, dropdown] = await target.evaluate(() =>
+      ['.search-controls', '#company-suggestions'].map((selector) =>
         document.querySelector(selector).getBoundingClientRect().toJSON()));
-    const aligned = Math.abs(dropdown.left - field.left) < 1 && Math.abs(dropdown.width - field.width) < 1;
-    const stacked = button.top >= field.bottom;
-    assert(aligned && (stacked || dropdown.right < button.left), 'Dropdown does not match the input width');
-    const anchor = stacked ? button : field;
-    assert(dropdown.top >= anchor.bottom && dropdown.top - anchor.bottom <= 8, 'Dropdown is not below the active controls');
+    const aligned = Math.abs(dropdown.left - bar.left) < 1 && Math.abs(dropdown.width - bar.width) < 1;
+    assert(aligned, 'Dropdown does not span the unified search bar');
+    assert(dropdown.top >= bar.bottom && dropdown.top - bar.bottom <= 8, 'Dropdown is not below the active controls');
     assert(JSON.stringify(await landingLayout(target)) === JSON.stringify(baseline), 'Opening suggestions shifted the landing layout');
   }
 

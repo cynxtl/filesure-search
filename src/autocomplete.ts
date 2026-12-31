@@ -38,12 +38,16 @@ export function createAutocomplete(
   let value = '';
   let debounce: number | undefined;
   let request: AbortController | undefined;
+  let external = false;
+  let acceptExternal = false;
+  let externalResult: SearchResponse['result'] | undefined;
 
   function dismiss() {
     clearTimeout(debounce);
     debounce = undefined;
     request?.abort();
     request = undefined;
+    acceptExternal = false;
     rows = [];
     active = -1;
     list.replaceChildren();
@@ -146,7 +150,7 @@ export function createAutocomplete(
 
   input.addEventListener('keydown', (event) => {
     if (!value || event.isComposing) return;
-    if (event.key === 'Escape' && (!panel.hidden || request || debounce !== undefined)) {
+    if (event.key === 'Escape' && (!panel.hidden || request || debounce !== undefined || acceptExternal)) {
       event.preventDefault();
       dismiss();
     } else if (event.key === 'Enter' && active >= 0) {
@@ -156,7 +160,10 @@ export function createAutocomplete(
       if (!rows.length && !panel.hidden) return;
       event.preventDefault();
       if (!rows.length) {
-        if (!request && debounce === undefined) void search(value);
+        if (external) {
+          acceptExternal = true;
+          if (externalResult) render(externalResult);
+        } else if (!request && debounce === undefined) void search(value);
         return;
       }
       const next = event.key === 'ArrowDown' ? active + 1 : active < 0 ? rows.length - 1 : active - 1;
@@ -177,9 +184,17 @@ export function createAutocomplete(
   });
 
   return {
-    update(enabled: boolean, query: string) {
+    show(query: string, result: SearchResponse['result']) {
+      if (!external || query !== value) return;
+      externalResult = result;
+      if (acceptExternal) render(result);
+    },
+    update(enabled: boolean, query: string, shared = false) {
       dismiss();
       value = enabled ? query : '';
+      external = shared;
+      acceptExternal = shared && Boolean(value);
+      externalResult = undefined;
       if (enabled) {
         input.setAttribute('role', 'combobox');
         input.setAttribute('aria-autocomplete', 'list');
@@ -188,7 +203,7 @@ export function createAutocomplete(
       } else {
         for (const attribute of ['role', 'aria-autocomplete', 'aria-controls', 'aria-expanded']) input.removeAttribute(attribute);
       }
-      if (value) debounce = window.setTimeout(() => {
+      if (value && !external) debounce = window.setTimeout(() => {
         debounce = undefined;
         void search(value);
       }, debounceDelay);

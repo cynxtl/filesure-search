@@ -6,7 +6,7 @@ export const filterLabels = {
   state: 'State', status: 'Status', type: 'Company type', incorporated: 'Incorporation date', capital: 'Paid-up capital',
 };
 
-type Selections = Partial<Record<VisibleFilter, string[]>>;
+export type Selections = Partial<Record<VisibleFilter, string[]>>;
 
 function sameSelections(left: Selections, right: Selections): boolean {
   return visibleFilters.every((key) => {
@@ -223,7 +223,14 @@ export function createFilterControls(onChange: () => void) {
     filters: () => filters,
     focus,
     clear,
+    restore(next: Selections) {
+      closeSheet(false);
+      setOpen();
+      filters = next;
+      renderApplied();
+    },
     setEnabled(enabled: boolean) {
+      chips.inert = reset.inert = !enabled;
       for (const { button, panel } of groups) {
         button.disabled = !enabled;
         panel.disabled = !enabled;
