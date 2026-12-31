@@ -81,6 +81,35 @@ describe('name search', () => {
     expect(nameMatches('Kaveriya Trading India')[0].company.cin).toBe('U63583TN2003PTC100274');
   });
 
+  it.each(['Manthan pr', 'Manthan pri', 'Manthan priv'])('uses an incomplete private suffix in %s', (query) => {
+    const matches = nameMatches(query);
+    expect(matches[0]).toMatchObject({
+      company: { cin: 'U98838TN2007PTC117673' }, tier: 'partial', field: 'current',
+    });
+    expect(matches).toContainEqual(expect.objectContaining({
+      company: expect.objectContaining({ cin: 'U55060GJ1987PTC151649' }), field: 'former', tier: 'partial',
+    }));
+    expect(matches.every(({ matchedName }) => /(?:Private Limited|Pvt Ltd)$/i.test(matchedName))).toBe(true);
+  });
+
+  it.each(['pr', 'pri', 'Man pr', 'Manth pr', 'Manthn pr', 'Manthan Zqxvob pr', 'pr Manthan'])(
+    'keeps incomplete suffix matching conservative for %s', (query) => {
+      expect(nameMatches(query)).toEqual([]);
+    },
+  );
+
+  it('preserves an ordinary company-word prefix and keeps other core tokens meaningful', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Cedar Printing Limited'),
+      example('U12345DL2000PTC000002', 'Cedar Trading Private Limited'),
+      example('U12345DL2000PTC000003', 'Cedar Trading Limited'),
+      example('U12345DL2000PTC000004', 'Cedar Consulting Private Limited'),
+    ]);
+    expect(nameMatches('Cedar pri', lookup).map(({ company }) => company.cin)).toEqual(['U12345DL2000PTC000001']);
+    expect(nameMatches('Cedar Trad pr', lookup).map(({ company }) => company.cin)).toEqual(['U12345DL2000PTC000002']);
+    expect(nameMatches('Cedar zh pr', lookup)).toEqual([]);
+  });
+
   it('recovers adjacent transpositions with a supporting token', () => {
     expect(nameMatches('Kaveryia Trading')).toHaveLength(6);
     expect(nameMatches('Kaveryia Trading').every(({ tier }) => tier === 'fuzzy')).toBe(true);
@@ -153,6 +182,102 @@ describe('name search', () => {
     const stronger = example('U12345DL2000PTC000039', 'Kaveriya Tradnigram Limited');
     const lookup = createCompanySearch([...companies, stronger]);
     expect(nameMatches(query, lookup).map(({ company }) => company.cin)).toEqual([stronger.cin]);
+  });
+
+  it.each([
+    ['Mnathan argo', 'Manthan Agro', 'U98838TN2007PTC117673'],
+    ['Eevrline fodos', 'Everline Foods', quillonCin],
+  ])('recovers a short adjacent swap alongside a longer one in %s', (query, corrected, cin) => {
+    const matches = nameMatches(query);
+    const expected = nameMatches(corrected).map(({ company }) => company.cin);
+    expect(matches.map(({ company }) => company.cin)).toEqual(expected);
+    expect(matches).toContainEqual(expect.objectContaining({ company: expect.objectContaining({ cin }) }));
+    expect(matches.every(({ tier }) => tier === 'fuzzy')).toBe(true);
+  });
+
+  it('suggests the unique supported phrase when a token has a competing spelling elsewhere', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Manthan Agro Private Limited'),
+      example('U12345DL2000PTC000002', 'Ergo Logistics Limited'),
+    ]);
+    expect(lookup('Mnathan argo')).toEqual({ kind: 'name', matches: [], spellingSuggestion: 'manthan agro' });
+    expect(nameMatches('manthan agro', lookup)[0].company.cin).toBe('U12345DL2000PTC000001');
+  });
+
+  it('abstains from unsupported or competing transposed phrases', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Manthan Agro Private Limited'),
+      example('U12345DL2000PTC000002', 'Manthan Ergo Limited'),
+      example('U12345DL2000PTC000003', 'Everline Foods Limited', 'Foods Agro Limited'),
+    ]);
+    for (const query of ['Mnathan argo', 'Eevrline argo', 'Mnathan Manhtan', 'Fodo argo', 'Mnathan argo zqxvob', 'Mnathan agxx']) {
+      expect(lookup(query)).toEqual({ kind: 'name', matches: [] });
+    }
+  });
+
+  it('prefers an ordinary match before recovering two transpositions', () => {
+    const actual = example('U12345DL2000PTC000001', 'Mnathan Argo Limited');
+    const fallback = example('U12345DL2000PTC000002', 'Manthan Agro Private Limited');
+    expect(nameMatches('Mnathan argo', createCompanySearch([actual, fallback])).map(({ company }) => company.cin))
+      .toEqual([actual.cin]);
+  });
+
+  it('recovers every combination of independently generated one-edit typos in two name words', () => {
+    const edits = [
+      (word: string) => word[0] + word.slice(2),
+      (word: string) => word[0] + 'x' + word.slice(1),
+      (word: string) => word[0] + 'q' + word.slice(2),
+      (word: string) => word[0] + word[2] + word[1] + word.slice(3),
+    ];
+    for (const [first, second] of [['manthan', 'agro'], ['everline', 'foods']]) {
+      const expected = nameMatches(first + ' ' + second).map(({ company }) => company.cin);
+      for (const editFirst of edits) {
+        for (const editSecond of edits) {
+          const shortDeletion = editSecond(second).length < 4;
+          const query = editFirst(first) + ' ' + editSecond(second);
+          const matches = nameMatches(query);
+          expect(matches.map(({ company }) => company.cin), query).toEqual(shortDeletion ? [] : expected);
+          expect(matches.every(({ tier }) => tier === 'fuzzy'), query).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('recovers mixed edits on a former name and retains an exact supporting word', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Quillon Foods Limited', 'Everline Foods Coastal Private Limited'),
+      example('U12345DL2000PTC000002', 'Everline Foods Inland Private Limited'),
+    ]);
+    expect(nameMatches('Eerline Foxods Coastal private limited', lookup)).toMatchObject([
+      { field: 'former', tier: 'fuzzy', company: { cin: 'U12345DL2000PTC000001' } },
+    ]);
+  });
+
+  it('offers the uniquely supported phrase as a suggestion when a global correction is ambiguous', () => {
+    const anchored = example('U12345DL2000PTC000001', 'Manthan Agro Private Limited');
+    const competitor = example('U12345DL2000PTC000002', 'Ergo Logistics Limited');
+    const competingPhrase = example('U12345DL2000PTC000003', 'Manthan Ergo Limited');
+    const query = 'mnthan argo Pvt Ltd';
+    expect(createCompanySearch([anchored, competitor])(query)).toEqual({
+      kind: 'name', matches: [], spellingSuggestion: 'manthan agro private limited',
+    });
+    expect(createCompanySearch([anchored, competingPhrase])(query)).toEqual({ kind: 'name', matches: [] });
+    const prefixCompetitor = example('U12345DL2000PTC000004', 'Argos Logistics Limited');
+    expect(createCompanySearch([anchored, prefixCompetitor])(query)).toEqual({
+      kind: 'name', matches: [], spellingSuggestion: 'manthan agro private limited',
+    });
+  });
+
+  it('suggests weak short-word pairs and abstains on an unsupported, reused, or third correction', () => {
+    const lookup = createCompanySearch([
+      example('U12345DL2000PTC000001', 'Cedar Agro Coastal Limited'),
+      example('U12345DL2000PTC000002', 'Manthan Coastal Limited', 'Everline Agro Limited'),
+    ]);
+    expect(lookup('Cdar Ago')).toEqual({ kind: 'name', matches: [] });
+    expect(lookup('Ceadr Agrx')).toEqual({ kind: 'name', matches: [], spellingSuggestion: 'cedar agro' });
+    for (const query of ['Ceadr Agrx Costal', 'Mnthan Argo', 'Manthann Mnthan', 'Ceadr Agrx Zqxvob']) {
+      expect(lookup(query)).toEqual({ kind: 'name', matches: [] });
+    }
   });
 
   it('abstains when either of two misspelled words has ambiguous corrections', () => {

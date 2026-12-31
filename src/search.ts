@@ -6,6 +6,8 @@ export const MAX_QUERY_LENGTH = 160;
 const MIN_ANCHOR_LENGTH = 5;
 const MIN_SHORT_TYPO_LENGTH = 4;
 const MIN_FALLBACK_WORD_LENGTH = 6;
+const MAX_TWO_EDIT_MATCH_COST = 0.42;
+const MAX_TWO_EDIT_SUGGESTION_COST = 0.45;
 export const nameMatchTierOrder = { exact: 0, partial: 1, fuzzy: 2 } as const;
 
 export interface NameMatch {
@@ -65,6 +67,17 @@ export function normalizeName(value: string): NameForm {
   const core = suffix ? normalized.slice(0, suffix.index) : normalized;
   const tokens = core ? [...new Set(core.split(' '))] : [];
   return { literal, normalized, tokens, legalSuffix };
+}
+
+// Query-time only. Indexed company names keep the same normalization.
+export function incompletePrivateSuffix(form: NameForm): NameForm | undefined {
+  if (form.legalSuffix) return undefined;
+  const split = form.normalized.lastIndexOf(' ');
+  if (split < 0) return undefined;
+  const fragment = form.normalized.slice(split + 1);
+  if (fragment.length < 2 || !'private'.startsWith(fragment)) return undefined;
+  const completed = normalizeName(form.normalized.slice(0, split) + ' private');
+  return completed.tokens.some((token) => token.length >= MIN_ANCHOR_LENGTH) ? completed : undefined;
 }
 
 function prepareName(original: string, field: NameMatch['field']): PreparedName {
@@ -155,8 +168,11 @@ function nameEvidence(query: NameForm, name: PreparedName, tier: NameMatch['tier
   };
 }
 
-function matchName(query: NameForm, name: PreparedName, alternatives: Map<string, TokenMatches>): Evidence | null {
-  if (query.normalized === name.normalized) {
+function matchName(
+  query: NameForm, name: PreparedName, alternatives: Map<string, TokenMatches>, privateSuffixPrefix: boolean,
+): Evidence | null {
+  if (privateSuffixPrefix && name.legalSuffix !== 'private limited') return null;
+  if (!privateSuffixPrefix && query.normalized === name.normalized) {
     return nameEvidence(query, name, 'exact', query.tokens.length);
   }
   if (name.tokens.length < query.tokens.length) return null;
@@ -169,9 +185,10 @@ function matchName(query: NameForm, name: PreparedName, alternatives: Map<string
     return false;
   });
   const exactTokens = query.tokens.length - remaining.length;
+  if (privateSuffixPrefix && !hasExactAnchor) return null;
   const words = [...available];
   if (fitsPrefixes(remaining, words, alternatives)) return nameEvidence(query, name, 'partial', exactTokens);
-  if (fitsOneTypo(remaining, words, alternatives, hasExactAnchor)) return nameEvidence(query, name, 'fuzzy', exactTokens);
+  if (!privateSuffixPrefix && fitsOneTypo(remaining, words, alternatives, hasExactAnchor)) return nameEvidence(query, name, 'fuzzy', exactTokens);
   return null;
 }
 
@@ -193,6 +210,93 @@ function correctTwoTypos(
     edits++;
   }
   return edits === 2 && new Set(corrected).size === tokens.length ? corrected : null;
+}
+
+function isAdjacentSwap(typed: string, word: string): boolean {
+  if (typed.length !== word.length) return false;
+  let index = 0;
+  while (index < typed.length && typed[index] === word[index]) index++;
+  return index + 1 < typed.length && typed[index] === word[index + 1] &&
+    typed[index + 1] === word[index] && typed.slice(index + 2) === word.slice(index + 2);
+}
+
+function correctTransposedPair(
+  tokens: string[], vocabulary: Set<string>, alternatives: Map<string, TokenMatches>, prepared: PreparedCompany[],
+): { tokens: [string, string]; ambiguous: boolean } | null {
+  if (tokens.length !== 2 || tokens.some((token) => token.length < MIN_SHORT_TYPO_LENGTH || vocabulary.has(token)) ||
+      !tokens.some((token) => token.length >= MIN_FALLBACK_WORD_LENGTH)) return null;
+
+  const [first, second] = tokens;
+  const left = alternatives.get(first)?.typos;
+  const right = alternatives.get(second)?.typos;
+  if (!left?.size || !right?.size) return null;
+  const isSwapPair = (a: string, b: string) => a !== b && isAdjacentSwap(first, a) && isAdjacentSwap(second, b);
+  if (left.size === 1 && right.size === 1) {
+    const [a] = left;
+    const [b] = right;
+    return isSwapPair(a, b) ? { tokens: [a, b], ambiguous: false } : null;
+  }
+
+  // An alternative elsewhere in the catalog blocks automatic correction. Suggest a phrase
+  // only when exactly one distinct pair of one-edit alternatives occurs in the same name.
+  let supported: [string, string] | undefined;
+  for (const { names } of prepared) {
+    for (const name of names) {
+      for (const a of name.tokens.filter((word) => left.has(word))) {
+        for (const b of name.tokens.filter((word) => right.has(word) && word !== a)) {
+          if (!isSwapPair(a, b) || (supported && (supported[0] !== a || supported[1] !== b))) return null;
+          supported = [a, b];
+        }
+      }
+    }
+  }
+  return supported ? { tokens: supported, ambiguous: true } : null;
+}
+
+function guardedTwoEdits(
+  tokens: string[], vocabulary: Set<string>, alternatives: Map<string, TokenMatches>, prepared: PreparedCompany[],
+): { tokens: string[]; suggestOnly: boolean } | null {
+  const unknown = tokens.filter((token) => !vocabulary.has(token));
+  if (unknown.length !== 2 || unknown.some((token) => token.length < MIN_SHORT_TYPO_LENGTH)) return null;
+  const [first, second] = unknown;
+  const oneEditWords = (token: string) => {
+    const choices = alternatives.get(token)!;
+    // Ordinary matching classifies a dropped final letter as a prefix first.
+    const oneLetterCompletions = [...choices.prefixes].filter((word) => word.length === token.length + 1);
+    return new Set([...choices.typos, ...oneLetterCompletions]);
+  };
+  const left = oneEditWords(first);
+  const right = oneEditWords(second);
+  if (!left.size || !right.size) return null;
+
+  const known = tokens.filter((token) => vocabulary.has(token));
+  let supported: [string, string] | undefined;
+  for (const { names } of prepared) {
+    for (const name of names) {
+      if (!known.every((token) => name.tokens.includes(token))) continue;
+      for (const a of name.tokens.filter((word) => left.has(word) && !known.includes(word))) {
+        for (const b of name.tokens.filter((word) => right.has(word) && word !== a && !known.includes(word))) {
+          if (supported && (supported[0] !== a || supported[1] !== b)) return null;
+          supported = [a, b];
+        }
+      }
+    }
+  }
+  if (!supported) return null;
+
+  // Each correction costs one edit, weighted by the shorter side of the pair.
+  // A good phrase score cannot override ambiguity elsewhere in the catalog.
+  const [a, b] = supported;
+  const firstLength = Math.min(first.length, a.length);
+  const secondLength = Math.min(second.length, b.length);
+  const cost = 1 / firstLength + 1 / secondLength;
+  if (cost > MAX_TWO_EDIT_SUGGESTION_COST) return null;
+  const longEvidence = Math.max(firstLength, secondLength) >= MIN_FALLBACK_WORD_LENGTH ||
+    known.some((token) => token.length >= MIN_FALLBACK_WORD_LENGTH);
+  return {
+    tokens: tokens.map((token) => token === first ? a : token === second ? b : token),
+    suggestOnly: left.size > 1 || right.size > 1 || !longEvidence || cost > MAX_TWO_EDIT_MATCH_COST,
+  };
 }
 
 function correctOneWordTwice(tokens: string[], vocabulary: Set<string>): { typed: string; replacement: string } | null {
@@ -265,15 +369,18 @@ export function classifyCompanyQuery(input: string): ClassifiedQuery {
   return { kind: 'name', form: normalizeName(query) };
 }
 
-function rankPreparedNames(nameQuery: NameForm, prepared: PreparedCompany[], vocabulary: Set<string>): Extract<SearchResult, { kind: 'name' }> {
+function rankPreparedNames(
+  nameQuery: NameForm, prepared: PreparedCompany[], vocabulary: Set<string>, privateSuffixPrefix = false,
+): Extract<SearchResult, { kind: 'name' }> {
   if (nameQuery.tokens.length === 0) return { kind: 'name', matches: [] };
 
   // Assign longer prefixes first, so a shorter prefix can still match the other word.
-  const tokens = [...nameQuery.tokens].sort((left, right) => right.length - left.length || compareText(left, right));
+  const typedOrder = nameQuery.tokens;
+  const tokens = [...typedOrder].sort((left, right) => right.length - left.length || compareText(left, right));
   nameQuery = { ...nameQuery, tokens };
   const alternatives = findTokenMatches(nameQuery.tokens, vocabulary);
-  const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives));
-  if (matches.length) return { kind: 'name', matches };
+  const matches = rankNames(prepared, (name) => matchName(nameQuery, name, alternatives, privateSuffixPrefix));
+  if (matches.length || privateSuffixPrefix) return { kind: 'name', matches };
 
   const rankCorrected = (tokens: string[], unchangedTokenCount: number) => rankNames(prepared, (name) =>
     tokens.every((token) => name.tokens.includes(token))
@@ -289,19 +396,40 @@ function rankPreparedNames(nameQuery: NameForm, prepared: PreparedCompany[], voc
     }
   }
 
-  const correction = correctOneWordTwice(nameQuery.tokens, vocabulary);
-  if (!correction) return { kind: 'name', matches };
-  if (nameQuery.tokens.length === 1) {
-    return { kind: 'name', matches, spellingSuggestion: correction.replacement };
+  const transposed = correctTransposedPair(typedOrder, vocabulary, alternatives, prepared);
+  if (transposed) {
+    if (transposed.ambiguous) {
+      const spellingSuggestion = [...transposed.tokens, nameQuery.legalSuffix].filter(Boolean).join(' ');
+      return { kind: 'name', matches, spellingSuggestion };
+    }
+    return { kind: 'name', matches: rankCorrected(transposed.tokens, 0) };
   }
 
-  const corrected = nameQuery.tokens.map((token) => token === correction.typed ? correction.replacement : token);
-  if (new Set(corrected).size !== corrected.length) return { kind: 'name', matches };
-  return { kind: 'name', matches: rankCorrected(corrected, corrected.length - 1) };
+  const correction = correctOneWordTwice(nameQuery.tokens, vocabulary);
+  if (correction) {
+    if (nameQuery.tokens.length === 1) {
+      return { kind: 'name', matches, spellingSuggestion: correction.replacement };
+    }
+    const corrected = nameQuery.tokens.map((token) => token === correction.typed ? correction.replacement : token);
+    if (new Set(corrected).size !== corrected.length) return { kind: 'name', matches };
+    return { kind: 'name', matches: rankCorrected(corrected, corrected.length - 1) };
+  }
+
+  // Leave trailing legal fragments to the existing indexed suffix fallback.
+  const guarded = incompletePrivateSuffix(nameQuery)
+    ? null : guardedTwoEdits(typedOrder, vocabulary, alternatives, prepared);
+  if (!guarded) return { kind: 'name', matches };
+  if (guarded.suggestOnly) {
+    const spellingSuggestion = [...guarded.tokens, nameQuery.legalSuffix].filter(Boolean).join(' ');
+    return { kind: 'name', matches, spellingSuggestion };
+  }
+  return { kind: 'name', matches: rankCorrected(guarded.tokens, guarded.tokens.length - 2) };
 }
 
-export function rankCompanyNames(form: NameForm, companies: readonly Company[], vocabulary: Set<string>): Extract<SearchResult, { kind: 'name' }> {
-  return rankPreparedNames(form, [...companies].sort(compareCompanies).map(prepareCompany), vocabulary);
+export function rankCompanyNames(
+  form: NameForm, companies: readonly Company[], vocabulary: Set<string>, privateSuffixPrefix = false,
+): Extract<SearchResult, { kind: 'name' }> {
+  return rankPreparedNames(form, [...companies].sort(compareCompanies).map(prepareCompany), vocabulary, privateSuffixPrefix);
 }
 
 export function createCompanySearch(companies: readonly Company[]): (query: string) => SearchResult {
@@ -317,7 +445,11 @@ export function createCompanySearch(companies: readonly Company[]): (query: stri
 
   return (input) => {
     const query = classifyCompanyQuery(input);
-    if (query.kind === 'name') return rankPreparedNames(query.form, prepared, vocabulary);
+    if (query.kind === 'name') {
+      const result = rankPreparedNames(query.form, prepared, vocabulary);
+      const fallback = result.matches.length ? undefined : incompletePrivateSuffix(query.form);
+      return fallback ? rankPreparedNames(fallback, prepared, vocabulary, true) : result;
+    }
     if (query.kind !== 'cin') return query;
     const exact = byCin.get(query.cin) ?? null;
     const suggestions = exact ? [] : ordered.filter((company) => isOneEditApart(query.cin, company.cin));

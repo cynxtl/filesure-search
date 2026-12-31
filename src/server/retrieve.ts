@@ -1,6 +1,6 @@
 import { CIN_SHAPE, cinShape, compareCompanies, type Company } from '../companies.ts';
 import { isWithinTwoEdits } from '../edit-distance.ts';
-import { classifyCompanyQuery, rankCompanyNames, type NameForm, type SearchResult } from '../search.ts';
+import { classifyCompanyQuery, incompletePrivateSuffix, rankCompanyNames, type NameForm, type SearchResult } from '../search.ts';
 import { transaction, type SqlSession } from './sql-session.ts';
 
 const companyColumns =
@@ -82,13 +82,14 @@ function possibleTermKeys(tokens: readonly string[]): string[] {
   return [...keys];
 }
 
-async function retrieveNames(session: SqlSession, form: NameForm): Promise<SearchResult> {
+async function retrieveNames(session: SqlSession, form: NameForm, privateSuffixPrefix = false) {
   const single = form.tokens.length === 1;
   const minPrefix = single ? 4 : 3;
   const minTypo = single ? 6 : 4;
+  const typoTokens = privateSuffixPrefix ? [] : form.tokens.filter((token) => token.length >= minTypo);
   const request = form.tokens.map((token) => ({ token, prefix: token.length >= minPrefix }));
   const { rows } = await session.query(indexedSearchSql.vocabulary, [
-    JSON.stringify(request), possibleTermKeys(form.tokens.filter((token) => token.length >= minTypo)),
+    JSON.stringify(request), possibleTermKeys(typoTokens),
   ]);
 
   // The deletion index is a superset. Validate edit distance before visiting postings.
@@ -99,7 +100,7 @@ async function retrieveNames(session: SqlSession, form: NameForm): Promise<Searc
     const term = String(value);
     for (const { token, prefix } of request) {
       if (term === token || (prefix && term.startsWith(token)) ||
-          (token.length >= minTypo && term.length >= 4 && isWithinTwoEdits(token, term))) {
+          (!privateSuffixPrefix && token.length >= minTypo && term.length >= 4 && isWithinTwoEdits(token, term))) {
         vocabulary.add(term);
         alternatives.push({ token, term });
       }
@@ -111,7 +112,7 @@ async function retrieveNames(session: SqlSession, form: NameForm): Promise<Searc
   const candidates = await session.query(indexedSearchSql.companies, [
     form.normalized, JSON.stringify(alternatives), form.tokens.length,
   ]);
-  return rankCompanyNames(form, readCompanies(candidates.rows), vocabulary);
+  return rankCompanyNames(form, readCompanies(candidates.rows), vocabulary, privateSuffixPrefix);
 }
 
 /** Use a dedicated session so every lookup sees the same catalog snapshot. */
@@ -121,7 +122,11 @@ export async function searchIndexed(session: SqlSession, input: string): Promise
   if (query.kind === 'name' && !query.form.tokens.length) return { kind: 'name', matches: [] };
 
   return transaction<SearchResult>(session, async () => {
-    if (query.kind === 'name') return retrieveNames(session, query.form);
+    if (query.kind === 'name') {
+      const result = await retrieveNames(session, query.form);
+      const fallback = result.matches.length ? undefined : incompletePrivateSuffix(query.form);
+      return fallback ? retrieveNames(session, fallback, true) : result;
+    }
     // An exact CIN must satisfy the database constraint. Keep malformed input out of text parameters.
     if (cinShape(query.cin) === CIN_SHAPE) {
       const exactRows = await session.query(indexedSearchSql.exactCin, [query.cin]);

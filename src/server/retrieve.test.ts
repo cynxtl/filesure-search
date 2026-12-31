@@ -53,3 +53,23 @@ it('rolls back a failed snapshot without returning partial results', async () =>
   await expect(searchIndexed(db, company.cin)).rejects.toThrow('lookup failed');
   expect(db.query).toHaveBeenLastCalledWith('ROLLBACK');
 });
+
+it('recovers a private suffix fragment through indexed core postings in one snapshot', async () => {
+  const privateCompany = { ...company, name: 'Example Private Limited' };
+  const db = {
+    query: vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('search_terms')) return { rows: [{ term: 'example' }] };
+      if (sql.includes('company_name_terms') && params?.[2] === 1) {
+        return { rows: [{ ...row, name: privateCompany.name }] };
+      }
+      return { rows: [] };
+    }),
+  };
+  const result = await searchIndexed(db, 'Example pr');
+  expect(result).toEqual(createCompanySearch([privateCompany])('Example pr'));
+  expect(result).toMatchObject({ kind: 'name', matches: [{ company: privateCompany, tier: 'partial' }] });
+  expect(db.query).toHaveBeenNthCalledWith(1, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  expect(db.query).toHaveBeenLastCalledWith('COMMIT');
+  const postingReads = db.query.mock.calls.filter(([sql]) => sql.includes('company_name_terms'));
+  expect(postingReads.map(([, params]) => params?.[2])).toEqual([2, 1]);
+});

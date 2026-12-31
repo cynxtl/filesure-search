@@ -20,6 +20,7 @@ const original = parseCompanies(source.toString('utf8')).companies;
 
 const specialQueries = [
   ' ', 'x'.repeat(161), '!!', 'limited', 'man', 'Manthan', 'Manthan Argo', 'Everline Fods',
+  'mnthan argo', 'mnthan axgro', 'mqnthan aqrgo', 'Eerline Foxods Coastal', 'Mnathan argo', 'Eevrline fodos', 'Mnathan argo zqxvob', 'Fodo argo',
   'Bluepeak Inrfa India Private Limited', 'Manthn', 'Kaveryia Tradnig', 'xmantha', 'xmantha Trading',
   'U91543WB1991PTC10041\0', 'Kaveriya Trading Private Limited', 'Amberland Trading Limited', 'xamberlan Trading',
   'xamberlan Distribution', 'zzxvt Unrelated', 'Everline Fods irrelevant', "' OR 1=1 --",
@@ -227,7 +228,10 @@ async function runLocal(modulePath: string, sizes: string[]) {
       const sampleCompany = companies.find(({ name }) => name.startsWith('Vela')) ?? original[0];
       await inspect(target, sampleCompany, size !== 600);
       await checkTrigram(target, size === 600);
-      if (size === 600) await checkGlobalAmbiguity(target);
+      if (size === 600) {
+        await checkGlobalAmbiguity(target);
+        await checkTransposedPairAmbiguity(target);
+      }
     } finally {
       await target.close();
     }
@@ -244,6 +248,25 @@ async function checkGlobalAmbiguity(target: SqlSession) {
     const result = await searchIndexed(target, 'xamberlan Trading');
     equal(result.kind === 'name' && result.matches.length, companies.length === 1 ? 1 : 0);
     await compare(target, companies, ['xamberlan Trading', 'xamberlan Distribution']);
+    await target.query('RESET ROLE');
+  }
+}
+
+async function checkTransposedPairAmbiguity(target: SqlSession) {
+  const anchored = { ...original[0], name: 'Manthan Agro Private Limited', formerName: null };
+  const competitor = { ...original[1], name: 'Ergo Logistics Limited', formerName: null };
+  const competingPhrase = { ...original[2], name: 'Manthan Ergo Limited', formerName: null };
+  const queries = ['Mnathan argo', 'mnthan argo'];
+  for (const companies of [[anchored, competitor], [anchored, competingPhrase]]) {
+    await replaceCatalog(target, prepareCatalog(Buffer.from(catalogCsv(companies))));
+    await target.query('SET ROLE filesure_runtime');
+    for (const query of queries) {
+      const result = await searchIndexed(target, query);
+      deepStrictEqual(result, companies.includes(competitor)
+        ? { kind: 'name', matches: [], spellingSuggestion: 'manthan agro' }
+        : { kind: 'name', matches: [] });
+    }
+    await compare(target, companies, queries);
     await target.query('RESET ROLE');
   }
 }
