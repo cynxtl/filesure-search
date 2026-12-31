@@ -1,5 +1,7 @@
 # FileSure v1 and v2 search results
 
+The original v1/v2 comparison below is a historical record. Its browser, latency and storage measurements predate the final correctness and usability passes. For the latest local relevance and retrieval verification, see the [phase 3 review](v2-phase-3-review.md).
+
 ## Relevance
 
 Both versions used the original 600 records and the same labeled cases. V1 came from `v1.0.0` at `422e368`. V2 used the existing ranker and indexed retrieval. The sweep recovered 600/600 current names, 90/90 former names, and 600/600 exact CINs in both versions. Each one-edit CIN cohort retained 600/600 intended suggestions. Both versions recovered 526/690 controlled two-word transpositions, and all 60 original negative queries stayed empty.
@@ -103,7 +105,7 @@ Catalog checksums matched regenerated CSVs. The generator retains the original r
 
 ## Hosted results
 
-The corrected v2 deployment runs Node.js 22 in Vercel region sin1. Neon also runs in Singapore. The two public URLs were compared in separate fresh Chromium contexts on the same workstation, with no login. The public browser runs included production compression and used the same fixtures and counts as the loopback runs.
+The historical measured v2 deployment used Node.js 22 in Vercel region sin1 with Neon in Singapore. The two public URLs were compared in separate fresh Chromium contexts on the same workstation, with no login. The public browser runs included production compression and used the same fixtures and counts as the loopback runs.
 
 | Public browser measurement | V1 | V2 |
 | --- | ---: | ---: |
@@ -121,7 +123,7 @@ The first v2 deployment returned an API startup error because emitted imports st
 
 Playwright verified the public journey at 1440 px and 320 px with touch emulation. Coverage included former names, exact and suggested CINs, facets, ranges, company sorting, pagination, filter recovery, stale responses and retry. The only HTTP 503 in that browser script was injected to verify the retry behavior. Both catalog file URLs returned 404 on v2. Screen-reader speech and real-device checks remain pending.
 
-The hosted measurements used only the original data. Before the run the Neon project reported 987 compute seconds and 2,142,359 bytes of transfer consumed in the period. The current Free allowance is 100 CU-hours and 5 GB of transfer per project per month. The benchmark used a fixed request count and only the confirmed development compute. The quota counters showed the same values immediately after the experiment, so they cannot establish exact usage for the run. PGlite results do not establish hosted latency, storage billing or cold behavior at synthetic scales. [Neon Free plan](https://neon.com/docs/introduction/plans)
+The hosted measurements used only the original data. Before the run the Neon project reported 987 compute seconds and 2,142,359 bytes of transfer consumed in the period. Check Neon's current Free limits before repeating the benchmark. The benchmark used a fixed request count and only the confirmed development compute. The quota counters showed the same values immediately after the experiment, so they cannot establish exact usage for the run. PGlite results do not establish hosted latency, storage billing or cold behavior at synthetic scales. [Neon Free plan](https://neon.com/docs/introduction/plans)
 
 ## Reproduce
 
@@ -136,6 +138,6 @@ node scripts/evaluate-relevance.ts --json
 
 For v1 accuracy, run the v2 evaluator and fixtures against an archive of `v1.0.0` using that archive's ranker and CSV. Build the two snapshots and run `node scripts/benchmark-preview.ts <PGlite package path> <v1 dist path>`. Open the v1 URL with `#http://127.0.0.1:4181/` appended and use Playwright CLI `run-code --filename scripts/benchmark-browser.js`. To compare deployed versions, use the public v1 URL with the public v2 URL after `#`. The script reports per-request samples.
 
-Use `node scripts/benchmark-hosted.ts --url <public v2 HTTPS URL>` for the 600-record hosted warm sample. `node --env-file=.env.local scripts/benchmark-hosted.ts --direct` measures the local handler against the development pooler. For cold samples, verify current quota, suspend the independently confirmed development compute, confirm `idle` from the Neon control plane, and immediately make one `--url <public URL> --once` request. Record the outcome even if it fails. Keep the large runs local.
+Use `node scripts/benchmark-hosted.ts --url <public v2 HTTPS URL>` for the 600-record hosted warm sample. `node --env-file=.env.local scripts/benchmark-hosted.ts --direct` measures the local handler against the development pooler. For a controlled cold run, use a separately approved, isolated environment. Confirm that the compute is idle before the first request and record the endpoint configuration and measurement scope. Record the outcome even if it fails. Keep the large runs local.
 
 A deployment check should use the public alias or a fresh signed-out browser rather than a Vercel-authenticated preview session. The production instance for v2 belongs to the separate v2 project. See [architecture and rollback](v2-architecture.md).
